@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react"
 import { auth, db } from "./firebase"
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } from "firebase/auth"
-import { collection, addDoc, getDocs } from "firebase/firestore"
+import { collection, addDoc, getDocs, deleteDoc, doc } from "firebase/firestore"
 
 export default function App() {
   const [page, setPage] = useState("home")
@@ -10,6 +10,8 @@ export default function App() {
   const [error, setError] = useState("")
   const [user, setUser] = useState(null)
   const [realJobs, setRealJobs] = useState([])
+  const [applicants, setApplicants] = useState([])
+  const [selectedJobId, setSelectedJobId] = useState(null)
   const [signInForm, setSignInForm] = useState({ email: "", password: "", role: "student" })
   const [studentForm, setStudentForm] = useState({ fullName: "", university: "", studentNumber: "", email: "", password: "" })
   const [employerForm, setEmployerForm] = useState({ businessName: "", businessType: "", location: "", email: "", phone: "", password: "" })
@@ -33,6 +35,19 @@ export default function App() {
       }
     }
     loadJobs()
+  }, [])
+
+  useEffect(() => {
+    const loadApplicants = async () => {
+      try {
+        const querySnapshot = await getDocs(collection(db, "applications"))
+        const appList = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))
+        setApplicants(appList)
+      } catch (err) {
+        console.error("Error loading applicants:", err)
+      }
+    }
+    loadApplicants()
   }, [])
 
   const handleStudentSignup = async () => {
@@ -119,6 +134,9 @@ export default function App() {
         reviews: 0
       })
       setJobForm({ title: "", description: "", location: "", shiftType: "", shiftHours: "", studentsNeeded: "", contact: "" })
+      const querySnapshot = await getDocs(collection(db, "jobs"))
+      const jobsList = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))
+      setRealJobs(jobsList)
       setPage("employerDashboard")
     } catch (err) {
       setError(err.message)
@@ -135,6 +153,7 @@ export default function App() {
       await addDoc(collection(db, "applications"), {
         jobId: jobId,
         studentUid: user.uid,
+        studentEmail: user.email,
         appliedAt: new Date(),
         status: "pending"
       })
@@ -142,6 +161,22 @@ export default function App() {
     } catch (err) {
       console.error("Error applying:", err)
     }
+  }
+
+  const handleRemoveJob = async (jobId) => {
+    if (window.confirm("Are you sure you want to remove this job?")) {
+      try {
+        await deleteDoc(doc(db, "jobs", jobId))
+        setRealJobs(realJobs.filter(job => job.id !== jobId))
+      } catch (err) {
+        console.error("Error removing job:", err)
+      }
+    }
+  }
+
+  const handleViewApplicants = (jobId) => {
+    setSelectedJobId(jobId)
+    setPage("viewApplicants")
   }
 
   const renderStars = (rating) => {
@@ -183,7 +218,6 @@ export default function App() {
             <button onClick={() => setView("list")} className={`px-3 py-2 rounded-lg text-sm font-medium border transition ${view === "list" ? "bg-green-600 text-white border-green-600" : "bg-white text-gray-600 border-gray-300"}`}>☰ List</button>
           </div>
         </div>
-
         {view === "grid" && (
           <div className="px-8 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3 pb-12">
             {realJobs.map((job) => (
@@ -200,7 +234,6 @@ export default function App() {
             ))}
           </div>
         )}
-
         {view === "list" && (
           <div className="px-8 flex flex-col gap-2 pb-12">
             {realJobs.map((job) => (
@@ -218,6 +251,45 @@ export default function App() {
             ))}
           </div>
         )}
+      </div>
+    )
+  }
+
+  // View Applicants Page
+  if (page === "viewApplicants") {
+    const jobApplicants = applicants.filter(app => app.jobId === selectedJobId)
+    return (
+      <div className="min-h-screen font-sans bg-gray-100">
+        <nav className="flex justify-between items-center px-8 py-3 bg-white border-b border-gray-200 shadow-sm">
+          <span className="text-lg font-semibold text-blue-600 cursor-pointer" onClick={() => setPage("home")}>UniHire</span>
+          <span className="text-sm text-gray-500 cursor-pointer hover:text-blue-600" onClick={() => setPage("employerDashboard")}>Back to dashboard</span>
+        </nav>
+        <div className="px-8 pt-6 pb-3">
+          <h2 className="text-xl font-bold text-gray-800 mb-1">Applicants 👥</h2>
+          <p className="text-gray-500 text-sm">Students who applied for this job</p>
+        </div>
+        <div className="px-8 pb-12">
+          {jobApplicants.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-24 text-center">
+              <div className="text-5xl mb-4">👤</div>
+              <h3 className="text-gray-700 font-semibold text-lg mb-2">No applicants yet</h3>
+              <p className="text-gray-400 text-sm">Students will appear here when they apply</p>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-2">
+              {jobApplicants.map((app) => (
+                <div key={app.id} className="bg-white rounded-lg px-5 py-3 border border-gray-200 flex items-center justify-between">
+                  <div>
+                    <h3 className="text-gray-900 font-semibold text-sm">{app.studentEmail || "Student"}</h3>
+                    <p className="text-gray-500 text-xs">Applied recently</p>
+                    <p className="text-green-600 text-xs">Status: {app.status}</p>
+                  </div>
+                  <button className="bg-green-600 text-white px-3 py-1.5 rounded-lg text-xs font-medium hover:bg-green-700 transition">Contact</button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     )
   }
@@ -453,12 +525,48 @@ export default function App() {
           </div>
         </div>
         <div className="px-8 pb-12">
-          <div className="flex flex-col items-center justify-center py-24 text-center">
-            <div className="text-5xl mb-4">📋</div>
-            <h3 className="text-gray-700 font-semibold text-lg mb-2">No active listings yet</h3>
-            <p className="text-gray-400 text-sm mb-6">Post your first job and start connecting with verified university students</p>
-            <button onClick={() => setPage("postJob")} className="bg-blue-600 text-white px-6 py-2 rounded-lg text-sm font-medium hover:bg-blue-700 transition">+ Post your first job</button>
-          </div>
+          {realJobs.filter(job => job.employerUid === user?.uid).length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-24 text-center">
+              <div className="text-5xl mb-4">📋</div>
+              <h3 className="text-gray-700 font-semibold text-lg mb-2">No active listings yet</h3>
+              <p className="text-gray-400 text-sm mb-6">Post your first job and start connecting with verified university students</p>
+              <button onClick={() => setPage("postJob")} className="bg-blue-600 text-white px-6 py-2 rounded-lg text-sm font-medium hover:bg-blue-700 transition">+ Post your first job</button>
+            </div>
+          ) : (
+            <>
+              {view === "grid" && (
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+                  {realJobs.filter(job => job.employerUid === user?.uid).map((job) => (
+                    <div key={job.id} className="bg-white rounded-lg p-4 border border-gray-200 hover:border-blue-400 hover:shadow-sm transition">
+                      <h3 className="text-gray-900 font-semibold text-sm mb-1">{job.title}</h3>
+                      <p className="text-blue-600 text-xs mb-1">📍 {job.location}</p>
+                      <p className="text-gray-500 text-xs mb-3">🕐 {job.shiftHours}</p>
+                      <div className="flex gap-2">
+                        <button onClick={() => handleViewApplicants(job.id)} className="flex-1 bg-gray-100 text-gray-600 py-1.5 rounded-lg text-xs font-medium hover:bg-gray-200 transition">View Applicants</button>
+                        <button onClick={() => handleRemoveJob(job.id)} className="flex-1 bg-red-50 text-red-500 py-1.5 rounded-lg text-xs font-medium hover:bg-red-100 transition">Remove</button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {view === "list" && (
+                <div className="flex flex-col gap-2">
+                  {realJobs.filter(job => job.employerUid === user?.uid).map((job) => (
+                    <div key={job.id} className="bg-white rounded-lg px-5 py-3 border border-gray-200 hover:border-blue-400 hover:shadow-sm transition flex items-center justify-between">
+                      <div>
+                        <h3 className="text-gray-900 font-semibold text-sm">{job.title}</h3>
+                        <p className="text-blue-600 text-xs">📍 {job.location} &nbsp;🕐 {job.shiftHours}</p>
+                      </div>
+                      <div className="flex gap-2 ml-4">
+                        <button onClick={() => handleViewApplicants(job.id)} className="bg-gray-100 text-gray-600 px-3 py-1.5 rounded-lg text-xs font-medium hover:bg-gray-200 transition whitespace-nowrap">View Applicants</button>
+                        <button onClick={() => handleRemoveJob(job.id)} className="bg-red-50 text-red-500 px-3 py-1.5 rounded-lg text-xs font-medium hover:bg-red-100 transition">Remove</button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
         </div>
       </div>
     )
