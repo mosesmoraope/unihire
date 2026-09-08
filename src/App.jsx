@@ -16,7 +16,18 @@ export default function App() {
   const [studentForm, setStudentForm] = useState({ fullName: "", university: "", studentNumber: "", email: "", password: "" })
   const [employerForm, setEmployerForm] = useState({ businessName: "", businessType: "", location: "", email: "", phone: "", password: "" })
   const [jobForm, setJobForm] = useState({ title: "", description: "", location: "", shiftType: "", shiftHours: "", studentsNeeded: "", contact: "" })
-
+  const [hiredStudents, setHiredStudents] = useState([])
+  const [savedProfile, setSavedProfile] = useState(null)
+  const [editingProfile, setEditingProfile] = useState(false)
+  const [searchQuery, setSearchQuery] = useState("")
+  const [filterLocation, setFilterLocation] = useState("")
+  const [filterShift, setFilterShift] = useState("")
+  const [applyForm, setApplyForm] = useState({ experience: "", skills: "", availability: "", course: "", coverNote: "", whatsapp: "" })
+   const [profileForm, setProfileForm] = useState({
+  fullName: "", dateOfBirth: "", nationality: "", university: "", studentNumber: "", course: "", yearOfStudy: "", skills: "", availability: "", bio: ""
+})
+  const [selectedJob, setSelectedJob] = useState(null)
+ 
   useEffect(() => {
     const unsubscribe = auth.onAuthStateChanged((currentUser) => {
       if (currentUser) setUser(currentUser)
@@ -24,7 +35,7 @@ export default function App() {
     return () => unsubscribe()
   }, [])
 
-  useEffect(() => {
+    useEffect(() => {
     const loadJobs = async () => {
       try {
         const querySnapshot = await getDocs(collection(db, "jobs"))
@@ -35,7 +46,7 @@ export default function App() {
       }
     }
     loadJobs()
-  }, [])
+  }, [user])
 
   useEffect(() => {
     const loadApplicants = async () => {
@@ -49,6 +60,19 @@ export default function App() {
     }
     loadApplicants()
   }, [])
+
+  useEffect(() => {
+    const loadHires = async () => {
+      try {
+        const querySnapshot = await getDocs(collection(db, "hires"))
+        const hiresList = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))
+        setHiredStudents(hiresList)
+      } catch (err) {
+        console.error("Error loading hires:", err)
+      }
+    }
+    loadHires()
+  }, [user])
 
   const handleStudentSignup = async () => {
     setLoading(true)
@@ -144,22 +168,93 @@ export default function App() {
     setLoading(false)
   }
 
-  const handleApply = async (jobId) => {
+    const handleApply = (jobId) => {
     if (!user) {
       setPage("signIn")
       return
     }
+    const job = realJobs.find(j => j.id === jobId)
+    setSelectedJob(job)
+    setPage("applyJob")
+  }
+    const handleSubmitApplication = async () => {
+    setLoading(true)
     try {
-      await addDoc(collection(db, "applications"), {
-        jobId: jobId,
+            await addDoc(collection(db, "applications"), {
+        jobId: selectedJob.id,
+        jobTitle: selectedJob.title,
+        jobLocation: selectedJob.location,
         studentUid: user.uid,
         studentEmail: user.email,
+        experience: applyForm.experience,
+        skills: applyForm.skills,
+        availability: applyForm.availability,
+        course: applyForm.course,
+        coverNote: applyForm.coverNote,
+        whatsapp: applyForm.whatsapp,
         appliedAt: new Date(),
         status: "pending"
       })
+      setApplyForm({ experience: "", skills: "", availability: "", course: "", coverNote: "" })
+      setPage("studentDashboard")
       alert("Application submitted successfully!")
     } catch (err) {
       console.error("Error applying:", err)
+    }
+    setLoading(false)
+  }
+
+    const handleSaveProfile = async () => {
+    setLoading(true)
+    try {
+      await addDoc(collection(db, "profiles"), {
+        uid: user.uid,
+        email: user.email,
+        fullName: profileForm.fullName,
+        dateOfBirth: profileForm.dateOfBirth,
+        nationality: profileForm.nationality,
+        university: profileForm.university,
+        studentNumber: profileForm.studentNumber,
+        course: profileForm.course,
+        yearOfStudy: profileForm.yearOfStudy,
+        skills: profileForm.skills,
+        availability: profileForm.availability,
+        bio: profileForm.bio,
+        updatedAt: new Date()
+      })
+      setSavedProfile(profileForm)
+      setEditingProfile(false)
+      alert("Profile saved successfully!")
+      setPage("studentDashboard")
+    } catch (err) {
+      console.error("Error saving profile:", err)
+    }
+    setLoading(false)
+  }
+
+  const handleHireStudent = async (app) => {
+    const contractEnd = prompt("Enter contract end date (e.g. 2026-11-30):")
+    if (!contractEnd) return
+    try {
+      await addDoc(collection(db, "hires"), {
+        jobId: app.jobId,
+        jobTitle: app.jobTitle,
+        studentUid: app.studentUid,
+        studentEmail: app.studentEmail,
+        employerUid: user.uid,
+        experience: app.experience,
+        skills: app.skills,
+        availability: app.availability,
+        course: app.course,
+        coverNote: app.coverNote,
+        contractStart: new Date(),
+        contractEnd: new Date(contractEnd),
+        status: "active",
+        hiredAt: new Date()
+      })
+      alert(`${app.studentEmail} has been hired successfully!`)
+    } catch (err) {
+      console.error("Error hiring student:", err)
     }
   }
 
@@ -179,6 +274,22 @@ export default function App() {
     setPage("viewApplicants")
   }
 
+  const filteredJobs = realJobs.filter(job => {
+    const matchesSearch = job.title?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      job.location?.toLowerCase().includes(searchQuery.toLowerCase())
+    const matchesLocation = filterLocation === "" || job.location === filterLocation
+    const matchesShift = filterShift === "" || job.shiftType === filterShift
+    return matchesSearch && matchesLocation && matchesShift
+  })
+
+  const filteredEmployerJobs = realJobs.filter(job => {
+    const isOwner = job.employerUid === user?.uid
+    const matchesSearch = job.title?.toLowerCase().includes(searchQuery.toLowerCase())
+    const matchesLocation = filterLocation === "" || job.location === filterLocation
+    const matchesShift = filterShift === "" || job.shiftType === filterShift
+    return isOwner && matchesSearch && matchesLocation && matchesShift
+  })
+
   const renderStars = (rating) => {
     const full = Math.floor(rating)
     const half = rating % 1 >= 0.5
@@ -188,107 +299,274 @@ export default function App() {
     return stars
   }
 
-  // Student Dashboard
+   // Student Dashboard
   if (page === "studentDashboard") {
     return (
       <div className="min-h-screen font-sans bg-gray-100">
         <nav className="flex justify-between items-center px-8 py-3 bg-white border-b border-gray-200 shadow-sm">
           <span className="text-lg font-semibold text-green-600 cursor-pointer" onClick={() => setPage("home")}>UniHire</span>
-          <span className="text-sm text-gray-500 cursor-pointer hover:text-green-600" onClick={handleSignOut}>Sign out</span>
+          <div className="flex gap-4 items-center">
+            <span className="text-sm text-gray-500 cursor-pointer hover:text-green-600" onClick={() => setPage("studentProfile")}>My Profile</span>
+            <span className="text-sm text-gray-500 cursor-pointer hover:text-green-600" onClick={handleSignOut}>Sign out</span>
+          </div>
         </nav>
+
         <div className="px-8 pt-6 pb-3">
           <h2 className="text-xl font-bold text-gray-800 mb-1">Welcome back 👋</h2>
           <p className="text-gray-500 text-sm">Here are the latest flexible jobs available for you</p>
         </div>
+
         <div className="px-8 pb-4 flex gap-3 flex-wrap items-center">
-          <input type="text" placeholder="Search jobs..." className="px-3 py-2 rounded-lg border border-gray-300 text-gray-800 placeholder-gray-400 focus:outline-none focus:border-green-400 text-sm w-56" />
-          <select className="px-3 py-2 rounded-lg border border-gray-300 text-gray-700 text-sm focus:outline-none focus:border-green-400">
+          <input
+            type="text"
+            placeholder="Search jobs..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="px-3 py-2 rounded-lg border border-gray-300 text-gray-800 placeholder-gray-400 focus:outline-none focus:border-green-400 text-sm w-56"
+          />
+          <select
+            value={filterLocation}
+            onChange={(e) => setFilterLocation(e.target.value)}
+            className="px-3 py-2 rounded-lg border border-gray-300 text-gray-700 text-sm focus:outline-none focus:border-green-400">
             <option value="">All Locations</option>
             <option value="Gaborone">Gaborone</option>
             <option value="Palapye">Palapye</option>
+            <option value="Francistown">Francistown</option>
+            <option value="Maun">Maun</option>
           </select>
-          <select className="px-3 py-2 rounded-lg border border-gray-300 text-gray-700 text-sm focus:outline-none focus:border-green-400">
+          <select
+            value={filterShift}
+            onChange={(e) => setFilterShift(e.target.value)}
+            className="px-3 py-2 rounded-lg border border-gray-300 text-gray-700 text-sm focus:outline-none focus:border-green-400">
             <option value="">All Shifts</option>
             <option value="Night Shift">Night Shift</option>
             <option value="Weekend Only">Weekend</option>
             <option value="Evenings">Evening</option>
+            <option value="Flexible">Flexible</option>
           </select>
+          {(searchQuery || filterLocation || filterShift) && (
+            <button
+              onClick={() => { setSearchQuery(""); setFilterLocation(""); setFilterShift("") }}
+              className="px-3 py-2 rounded-lg border border-red-200 text-red-500 text-sm hover:bg-red-50 transition">
+              Clear filters
+            </button>
+          )}
           <div className="ml-auto flex gap-2">
             <button onClick={() => setView("grid")} className={`px-3 py-2 rounded-lg text-sm font-medium border transition ${view === "grid" ? "bg-green-600 text-white border-green-600" : "bg-white text-gray-600 border-gray-300"}`}>⊞ Grid</button>
             <button onClick={() => setView("list")} className={`px-3 py-2 rounded-lg text-sm font-medium border transition ${view === "list" ? "bg-green-600 text-white border-green-600" : "bg-white text-gray-600 border-gray-300"}`}>☰ List</button>
           </div>
         </div>
+
         {view === "grid" && (
-          <div className="px-8 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3 pb-12">
-            {realJobs.map((job) => (
-              <div key={job.id} className="bg-white rounded-lg p-4 border border-gray-200 hover:border-green-400 hover:shadow-sm transition">
-                <h3 className="text-gray-900 font-semibold text-sm mb-1">{job.title}</h3>
-                <p className="text-gray-500 text-xs mb-1">📍 {job.location}</p>
-                <p className="text-gray-500 text-xs mb-2">🕐 {job.shiftHours}</p>
-                <div className="flex items-center gap-1 mb-3">
-                  <span className="text-yellow-400 text-xs">{renderStars(job.rating)}</span>
-                  <span className="text-gray-500 text-xs">{job.rating} ({job.reviews} reviews)</span>
-                </div>
-                <button onClick={() => handleApply(job.id)} className="w-full bg-green-600 text-white py-1.5 rounded-lg text-xs font-medium hover:bg-green-700 transition">Apply Now</button>
+          <div className="px-8 pb-12">
+            {filteredJobs.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-24 text-center">
+                <div className="text-5xl mb-4">🔍</div>
+                <h3 className="text-gray-700 font-semibold text-lg mb-2">No jobs found</h3>
+                <p className="text-gray-400 text-sm">Try adjusting your search or filters</p>
               </div>
-            ))}
+            ) : (
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+                {filteredJobs.map((job) => (
+                  <div key={job.id} className="bg-white rounded-lg p-4 border border-gray-200 hover:border-green-400 hover:shadow-sm transition">
+                    <h3 className="text-gray-900 font-semibold text-sm mb-1">{job.title}</h3>
+                    <p className="text-gray-500 text-xs mb-1">📍 {job.location}</p>
+                    <p className="text-gray-500 text-xs mb-2">🕐 {job.shiftHours}</p>
+                    <div className="flex items-center gap-1 mb-3">
+                      <span className="text-yellow-400 text-xs">{renderStars(job.rating)}</span>
+                      <span className="text-gray-500 text-xs">{job.rating} ({job.reviews} reviews)</span>
+                    </div>
+                    <button onClick={() => handleApply(job.id)} className="w-full bg-green-600 text-white py-1.5 rounded-lg text-xs font-medium hover:bg-green-700 transition">Apply Now</button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
+
         {view === "list" && (
-          <div className="px-8 flex flex-col gap-2 pb-12">
-            {realJobs.map((job) => (
-              <div key={job.id} className="bg-white rounded-lg px-5 py-3 border border-gray-200 hover:border-green-400 hover:shadow-sm transition flex items-center justify-between">
-                <div>
-                  <h3 className="text-gray-900 font-semibold text-sm">{job.title}</h3>
-                  <p className="text-green-600 text-xs">📍 {job.location} &nbsp;🕐 {job.shiftHours}</p>
-                  <div className="flex items-center gap-1 mt-0.5">
-                    <span className="text-yellow-400 text-xs">{renderStars(job.rating)}</span>
-                    <span className="text-gray-400 text-xs">{job.rating} ({job.reviews} reviews)</span>
-                  </div>
-                </div>
-                <button onClick={() => handleApply(job.id)} className="bg-green-600 text-white px-4 py-1.5 rounded-lg text-xs font-medium hover:bg-green-700 transition ml-4 whitespace-nowrap">Apply Now</button>
+          <div className="px-8 pb-12">
+            {filteredJobs.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-24 text-center">
+                <div className="text-5xl mb-4">🔍</div>
+                <h3 className="text-gray-700 font-semibold text-lg mb-2">No jobs found</h3>
+                <p className="text-gray-400 text-sm">Try adjusting your search or filters</p>
               </div>
-            ))}
+            ) : (
+              <div className="flex flex-col gap-2">
+                {filteredJobs.map((job) => (
+                  <div key={job.id} className="bg-white rounded-lg px-5 py-3 border border-gray-200 hover:border-green-400 hover:shadow-sm transition flex items-center justify-between">
+                    <div>
+                      <h3 className="text-gray-900 font-semibold text-sm">{job.title}</h3>
+                      <p className="text-green-600 text-xs">📍 {job.location} &nbsp;🕐 {job.shiftHours}</p>
+                      <div className="flex items-center gap-1 mt-0.5">
+                        <span className="text-yellow-400 text-xs">{renderStars(job.rating)}</span>
+                        <span className="text-gray-400 text-xs">{job.rating} ({job.reviews} reviews)</span>
+                      </div>
+                    </div>
+                    <button onClick={() => handleApply(job.id)} className="bg-green-600 text-white px-4 py-1.5 rounded-lg text-xs font-medium hover:bg-green-700 transition ml-4 whitespace-nowrap">Apply Now</button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </div>
     )
   }
 
-  // View Applicants Page
+    // View Applicants Page
   if (page === "viewApplicants") {
     const jobApplicants = applicants.filter(app => app.jobId === selectedJobId)
+    const activeHires = hiredStudents.filter(h => h.jobId === selectedJobId)
+
     return (
-      <div className="min-h-screen font-sans bg-gray-100">
+      <div className="min-h-screen font-sans bg-gray-50">
         <nav className="flex justify-between items-center px-8 py-3 bg-white border-b border-gray-200 shadow-sm">
           <span className="text-lg font-semibold text-blue-600 cursor-pointer" onClick={() => setPage("home")}>UniHire</span>
-          <span className="text-sm text-gray-500 cursor-pointer hover:text-blue-600" onClick={() => setPage("employerDashboard")}>Back to dashboard</span>
+          <span className="text-sm text-gray-500 cursor-pointer hover:text-blue-600" onClick={() => setPage("employerDashboard")}>← Back to dashboard</span>
         </nav>
-        <div className="px-8 pt-6 pb-3">
-          <h2 className="text-xl font-bold text-gray-800 mb-1">Applicants 👥</h2>
-          <p className="text-gray-500 text-sm">Students who applied for this job</p>
-        </div>
-        <div className="px-8 pb-12">
+
+        <div className="max-w-3xl mx-auto px-6 py-8">
+
+          {/* Stats Bar */}
+          <div className="flex gap-4 mb-8">
+            <div className="bg-white rounded-xl px-6 py-4 border border-gray-200 flex-1 text-center">
+              <p className="text-2xl font-bold text-gray-900">{jobApplicants.length}</p>
+              <p className="text-gray-400 text-xs mt-1">Total Applicants</p>
+            </div>
+            <div className="bg-white rounded-xl px-6 py-4 border border-gray-200 flex-1 text-center">
+              <p className="text-2xl font-bold text-green-600">{activeHires.length}</p>
+              <p className="text-gray-400 text-xs mt-1">Hired</p>
+            </div>
+            <div className="bg-white rounded-xl px-6 py-4 border border-gray-200 flex-1 text-center">
+              <p className="text-2xl font-bold text-yellow-500">{jobApplicants.length - activeHires.length}</p>
+              <p className="text-gray-400 text-xs mt-1">Pending</p>
+            </div>
+          </div>
+
+          {/* Applicants */}
+          <h3 className="text-gray-700 font-semibold text-sm mb-3 uppercase tracking-wide">Applications</h3>
+
           {jobApplicants.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-24 text-center">
+            <div className="bg-white rounded-xl p-12 border border-gray-200 text-center">
               <div className="text-5xl mb-4">👤</div>
               <h3 className="text-gray-700 font-semibold text-lg mb-2">No applicants yet</h3>
               <p className="text-gray-400 text-sm">Students will appear here when they apply</p>
             </div>
           ) : (
-            <div className="flex flex-col gap-2">
-              {jobApplicants.map((app) => (
-                <div key={app.id} className="bg-white rounded-lg px-5 py-3 border border-gray-200 flex items-center justify-between">
-                  <div>
-                    <h3 className="text-gray-900 font-semibold text-sm">{app.studentEmail || "Student"}</h3>
-                    <p className="text-gray-500 text-xs">Applied recently</p>
-                    <p className="text-green-600 text-xs">Status: {app.status}</p>
+            <div className="flex flex-col gap-4 mb-8">
+              {jobApplicants.map((app) => {
+                const isHired = hiredStudents.some(h => h.studentUid === app.studentUid && h.jobId === app.jobId)
+                return (
+                  <div key={app.id} className={`bg-white rounded-xl border shadow-sm overflow-hidden ${isHired ? "border-green-200" : "border-gray-200"}`}>
+
+                    {/* Card Header */}
+                    <div className={`px-6 py-3 flex items-center justify-between ${isHired ? "bg-green-50" : "bg-gray-50"}`}>
+                      <div className="flex items-center gap-3">
+                        <div className={`w-8 h-8 rounded-full flex items-center justify-center text-white text-sm font-bold ${isHired ? "bg-green-500" : "bg-blue-500"}`}>
+                          {app.studentEmail?.[0]?.toUpperCase()}
+                        </div>
+                        <div>
+                          <p className="text-gray-900 font-semibold text-sm">{app.studentEmail}</p>
+                          <p className="text-gray-400 text-xs">Applied recently</p>
+                        </div>
+                      </div>
+                      {isHired ? (
+                        <span className="bg-green-100 text-green-700 text-xs font-semibold px-3 py-1 rounded-full">✅ Hired</span>
+                      ) : (
+                        <span className="bg-yellow-100 text-yellow-700 text-xs font-semibold px-3 py-1 rounded-full">⏳ Pending</span>
+                      )}
+                    </div>
+
+                    {/* Card Body */}
+                    <div className="px-6 py-4">
+                      <div className="grid grid-cols-2 gap-3 mb-4">
+                        <div>
+                          <p className="text-gray-400 text-xs mb-0.5">Experience</p>
+                          <p className="text-gray-800 text-sm font-medium">{app.experience || "Not specified"}</p>
+                        </div>
+                        <div>
+                          <p className="text-gray-400 text-xs mb-0.5">Availability</p>
+                          <p className="text-gray-800 text-sm font-medium">{app.availability || "Not specified"}</p>
+                        </div>
+                        <div>
+                          <p className="text-gray-400 text-xs mb-0.5">Course</p>
+                          <p className="text-gray-800 text-sm font-medium">{app.course || "Not specified"}</p>
+                        </div>
+                        <div>
+                          <p className="text-gray-400 text-xs mb-0.5">Skills</p>
+                          <p className="text-gray-800 text-sm font-medium">{app.skills || "Not specified"}</p>
+                        </div>
+                      </div>
+
+                      {app.coverNote && (
+                        <div className="bg-blue-50 border border-blue-100 rounded-lg px-4 py-3 mb-4">
+                          <p className="text-blue-400 text-xs mb-1 font-medium">COVER NOTE</p>
+                          <p className="text-gray-700 text-sm leading-relaxed">{app.coverNote}</p>
+                        </div>
+                      )}
+
+                      {/* Action Buttons */}
+                      <div className="flex gap-2 pt-2 border-t border-gray-100">
+                        <a href={`https://wa.me/${app.whatsapp?.replace(/\s/g, "").replace("+", "") || ""}`}
+                          target="_blank" rel="noreferrer"
+                          className="flex-1 flex items-center justify-center gap-1 bg-green-500 text-white py-2 rounded-lg text-xs font-semibold hover:bg-green-600 transition">
+                          💬 WhatsApp
+                        </a>
+                        <a href={`mailto:${app.studentEmail}`}
+                          className="flex-1 flex items-center justify-center gap-1 bg-gray-100 text-gray-700 py-2 rounded-lg text-xs font-semibold hover:bg-gray-200 transition">
+                          ✉️ Email
+                        </a>
+                        {!isHired && (
+                          <button onClick={() => handleHireStudent(app)}
+                            className="flex-1 flex items-center justify-center gap-1 bg-blue-600 text-white py-2 rounded-lg text-xs font-semibold hover:bg-blue-700 transition">
+                            ✅ Hire
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   </div>
-                  <button className="bg-green-600 text-white px-3 py-1.5 rounded-lg text-xs font-medium hover:bg-green-700 transition">Contact</button>
-                </div>
-              ))}
+                )
+              })}
             </div>
           )}
+
+          {/* Active Hires Section */}
+          {activeHires.length > 0 && (
+            <div>
+              <h3 className="text-gray-700 font-semibold text-sm mb-3 uppercase tracking-wide">Active Hires 🏆</h3>
+              <div className="flex flex-col gap-2">
+                {activeHires.map((hire) => {
+                  const contractEnd = hire.contractEnd?.toDate?.() || new Date(hire.contractEnd)
+                  const daysLeft = Math.ceil((contractEnd - new Date()) / (1000 * 60 * 60 * 24))
+                  const isExpiringSoon = daysLeft <= 14
+                  const isExpired = daysLeft < 0
+                  return (
+                    <div key={hire.id} className="bg-white rounded-xl px-6 py-4 border border-gray-200 flex items-center justify-between">
+                      <div className="flex items-center gap-3">
+                        <div className="w-8 h-8 rounded-full bg-green-500 flex items-center justify-center text-white text-sm font-bold">
+                          {hire.studentEmail?.[0]?.toUpperCase()}
+                        </div>
+                        <div>
+                          <p className="text-gray-900 font-semibold text-sm">{hire.studentEmail}</p>
+                          <p className="text-gray-400 text-xs">Contract ends {contractEnd.toLocaleDateString()}</p>
+                        </div>
+                      </div>
+                      {isExpired ? (
+                        <span className="bg-red-100 text-red-600 text-xs font-semibold px-3 py-1 rounded-full">Expired</span>
+                      ) : isExpiringSoon ? (
+                        <span className="bg-yellow-100 text-yellow-700 text-xs font-semibold px-3 py-1 rounded-full">⚠️ {daysLeft} days left</span>
+                      ) : (
+                        <span className="bg-green-100 text-green-700 text-xs font-semibold px-3 py-1 rounded-full">✅ {daysLeft} days left</span>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+
         </div>
       </div>
     )
@@ -488,7 +766,7 @@ export default function App() {
     )
   }
 
-  // Employer Dashboard
+   // Employer Dashboard
   if (page === "employerDashboard") {
     return (
       <div className="min-h-screen font-sans bg-gray-100">
@@ -496,6 +774,7 @@ export default function App() {
           <span className="text-lg font-semibold text-blue-600 cursor-pointer" onClick={() => setPage("home")}>UniHire</span>
           <span className="text-sm text-gray-500 cursor-pointer hover:text-blue-600" onClick={handleSignOut}>Sign out</span>
         </nav>
+
         <div className="px-8 pt-6 pb-3 flex justify-between items-center">
           <div>
             <h2 className="text-xl font-bold text-gray-800 mb-1">Employer Dashboard 🏢</h2>
@@ -506,37 +785,67 @@ export default function App() {
             <button onClick={() => setPage("postJob")} className="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-blue-700 transition">+ Post a Job</button>
           </div>
         </div>
+
         <div className="px-8 pb-4 flex gap-3 flex-wrap items-center">
-          <input type="text" placeholder="Search listings..." className="px-3 py-2 rounded-lg border border-gray-300 text-gray-800 placeholder-gray-400 focus:outline-none focus:border-blue-400 text-sm w-56" />
-          <select className="px-3 py-2 rounded-lg border border-gray-300 text-gray-700 text-sm focus:outline-none focus:border-blue-400">
+          <input
+            type="text"
+            placeholder="Search listings..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="px-3 py-2 rounded-lg border border-gray-300 text-gray-800 placeholder-gray-400 focus:outline-none focus:border-blue-400 text-sm w-56"
+          />
+          <select
+            value={filterLocation}
+            onChange={(e) => setFilterLocation(e.target.value)}
+            className="px-3 py-2 rounded-lg border border-gray-300 text-gray-700 text-sm focus:outline-none focus:border-blue-400">
             <option value="">All Locations</option>
             <option value="Gaborone">Gaborone</option>
             <option value="Palapye">Palapye</option>
+            <option value="Francistown">Francistown</option>
+            <option value="Maun">Maun</option>
           </select>
-          <select className="px-3 py-2 rounded-lg border border-gray-300 text-gray-700 text-sm focus:outline-none focus:border-blue-400">
+          <select
+            value={filterShift}
+            onChange={(e) => setFilterShift(e.target.value)}
+            className="px-3 py-2 rounded-lg border border-gray-300 text-gray-700 text-sm focus:outline-none focus:border-blue-400">
             <option value="">All Shifts</option>
             <option value="Night Shift">Night Shift</option>
             <option value="Weekend Only">Weekend</option>
             <option value="Evenings">Evening</option>
+            <option value="Flexible">Flexible</option>
           </select>
+          {(searchQuery || filterLocation || filterShift) && (
+            <button
+              onClick={() => { setSearchQuery(""); setFilterLocation(""); setFilterShift("") }}
+              className="px-3 py-2 rounded-lg border border-red-200 text-red-500 text-sm hover:bg-red-50 transition">
+              Clear filters
+            </button>
+          )}
           <div className="ml-auto flex gap-2">
             <button onClick={() => setView("grid")} className={`px-3 py-2 rounded-lg text-sm font-medium border transition ${view === "grid" ? "bg-blue-600 text-white border-blue-600" : "bg-white text-gray-600 border-gray-300"}`}>⊞ Grid</button>
             <button onClick={() => setView("list")} className={`px-3 py-2 rounded-lg text-sm font-medium border transition ${view === "list" ? "bg-blue-600 text-white border-blue-600" : "bg-white text-gray-600 border-gray-300"}`}>☰ List</button>
           </div>
         </div>
+
         <div className="px-8 pb-12">
-          {realJobs.filter(job => job.employerUid === user?.uid).length === 0 ? (
+          {filteredEmployerJobs.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-24 text-center">
               <div className="text-5xl mb-4">📋</div>
-              <h3 className="text-gray-700 font-semibold text-lg mb-2">No active listings yet</h3>
-              <p className="text-gray-400 text-sm mb-6">Post your first job and start connecting with verified university students</p>
-              <button onClick={() => setPage("postJob")} className="bg-blue-600 text-white px-6 py-2 rounded-lg text-sm font-medium hover:bg-blue-700 transition">+ Post your first job</button>
+              <h3 className="text-gray-700 font-semibold text-lg mb-2">
+                {searchQuery || filterLocation || filterShift ? "No listings match your search" : "No active listings yet"}
+              </h3>
+              <p className="text-gray-400 text-sm mb-6">
+                {searchQuery || filterLocation || filterShift ? "Try adjusting your filters" : "Post your first job and start connecting with verified university students"}
+              </p>
+              {!searchQuery && !filterLocation && !filterShift && (
+                <button onClick={() => setPage("postJob")} className="bg-blue-600 text-white px-6 py-2 rounded-lg text-sm font-medium hover:bg-blue-700 transition">+ Post your first job</button>
+              )}
             </div>
           ) : (
             <>
               {view === "grid" && (
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-                  {realJobs.filter(job => job.employerUid === user?.uid).map((job) => (
+                  {filteredEmployerJobs.map((job) => (
                     <div key={job.id} className="bg-white rounded-lg p-4 border border-gray-200 hover:border-blue-400 hover:shadow-sm transition">
                       <h3 className="text-gray-900 font-semibold text-sm mb-1">{job.title}</h3>
                       <p className="text-blue-600 text-xs mb-1">📍 {job.location}</p>
@@ -551,7 +860,7 @@ export default function App() {
               )}
               {view === "list" && (
                 <div className="flex flex-col gap-2">
-                  {realJobs.filter(job => job.employerUid === user?.uid).map((job) => (
+                  {filteredEmployerJobs.map((job) => (
                     <div key={job.id} className="bg-white rounded-lg px-5 py-3 border border-gray-200 hover:border-blue-400 hover:shadow-sm transition flex items-center justify-between">
                       <div>
                         <h3 className="text-gray-900 font-semibold text-sm">{job.title}</h3>
@@ -728,6 +1037,271 @@ export default function App() {
                 Don't have an account?{" "}
                 <span onClick={() => setPage("home")} className="text-green-400 cursor-pointer hover:underline">Sign up</span>
               </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  // Apply Job Page
+  if (page === "applyJob") {
+    return (
+      <div className="min-h-screen font-sans bg-gray-100">
+        <nav className="flex justify-between items-center px-8 py-3 bg-white border-b border-gray-200 shadow-sm">
+          <span className="text-lg font-semibold text-green-600 cursor-pointer" onClick={() => setPage("home")}>UniHire</span>
+          <span className="text-sm text-gray-500 cursor-pointer hover:text-green-600" onClick={() => setPage("studentDashboard")}>Back to jobs</span>
+        </nav>
+
+        <div className="flex justify-center px-6 py-10">
+          <div className="w-full max-w-lg bg-white rounded-xl p-8 border border-gray-200 shadow-sm">
+
+            {/* Job Info */}
+            <div className="bg-green-50 rounded-lg p-4 mb-6 border border-green-200">
+              <h3 className="text-green-800 font-semibold text-sm">Applying for</h3>
+              <p className="text-gray-900 font-bold text-lg">{selectedJob?.title}</p>
+              <p className="text-gray-500 text-xs">📍 {selectedJob?.location} &nbsp;🕐 {selectedJob?.shiftHours}</p>
+            </div>
+
+            <h2 className="text-xl font-bold text-gray-800 mb-1">Your Application</h2>
+            <p className="text-gray-500 text-sm mb-6">Help the employer know why you are the right fit</p>
+
+            <div className="mb-4">
+              <label className="text-gray-700 text-sm mb-1 block font-medium">Years of Experience</label>
+              <select value={applyForm.experience}
+                onChange={(e) => setApplyForm({...applyForm, experience: e.target.value})}
+                className="w-full px-4 py-2 rounded-lg text-gray-900 border border-gray-300 focus:outline-none focus:border-green-400 text-sm">
+                <option value="">Select experience level</option>
+                <option value="No experience">No experience — first job</option>
+                <option value="Less than 1 year">Less than 1 year</option>
+                <option value="1-2 years">1 to 2 years</option>
+                <option value="2-3 years">2 to 3 years</option>
+                <option value="3+ years">3 or more years</option>
+              </select>
+            </div>
+
+            <div className="mb-4">
+              <label className="text-gray-700 text-sm mb-1 block font-medium">Relevant Skills</label>
+              <input type="text" placeholder="e.g. Customer service, cashier, data entry, cooking"
+                value={applyForm.skills}
+                onChange={(e) => setApplyForm({...applyForm, skills: e.target.value})}
+                className="w-full px-4 py-2 rounded-lg text-gray-900 placeholder-gray-400 border border-gray-300 focus:outline-none focus:border-green-400 text-sm" />
+            </div>
+
+            <div className="mb-4">
+              <label className="text-gray-700 text-sm mb-1 block font-medium">Availability</label>
+              <select value={applyForm.availability}
+                onChange={(e) => setApplyForm({...applyForm, availability: e.target.value})}
+                className="w-full px-4 py-2 rounded-lg text-gray-900 border border-gray-300 focus:outline-none focus:border-green-400 text-sm">
+                <option value="">Select your availability</option>
+                <option value="Weekdays evenings only">Weekdays evenings only</option>
+                <option value="Weekends only">Weekends only</option>
+                <option value="Night shifts only">Night shifts only</option>
+                <option value="Weekdays and weekends">Weekdays and weekends</option>
+                <option value="Flexible">Fully flexible</option>
+              </select>
+            </div>
+            
+            <div className="mb-4">
+  <label className="text-gray-700 text-sm mb-1 block font-medium">WhatsApp Number</label>
+  <input type="tel" placeholder="+267 7X XXX XXX"
+    value={applyForm.whatsapp}
+    onChange={(e) => setApplyForm({...applyForm, whatsapp: e.target.value})}
+    className="w-full px-4 py-2 rounded-lg text-gray-900 placeholder-gray-400 border border-gray-300 focus:outline-none focus:border-green-400 text-sm" />
+</div>
+
+            <div className="mb-4">
+              <label className="text-gray-700 text-sm mb-1 block font-medium">Course / Field of Study</label>
+              <input type="text" placeholder="e.g. Business Administration, Computer Science"
+                value={applyForm.course}
+                onChange={(e) => setApplyForm({...applyForm, course: e.target.value})}
+                className="w-full px-4 py-2 rounded-lg text-gray-900 placeholder-gray-400 border border-gray-300 focus:outline-none focus:border-green-400 text-sm" />
+            </div>
+
+            <div className="mb-6">
+              <label className="text-gray-700 text-sm mb-1 block font-medium">Cover Note</label>
+              <textarea placeholder="Tell the employer why you want this job and what makes you a good fit..."
+                rows={4}
+                value={applyForm.coverNote}
+                onChange={(e) => setApplyForm({...applyForm, coverNote: e.target.value})}
+                className="w-full px-4 py-2 rounded-lg text-gray-900 placeholder-gray-400 border border-gray-300 focus:outline-none focus:border-green-400 text-sm resize-none" />
+            </div>
+
+            <div className="flex gap-3">
+              <button onClick={() => setPage("studentDashboard")} className="flex-1 bg-gray-100 text-gray-600 py-2 rounded-lg text-sm font-medium hover:bg-gray-200 transition">
+                Cancel
+              </button>
+              <button onClick={handleSubmitApplication} disabled={loading} className="flex-1 bg-green-600 text-white py-2 rounded-lg text-sm font-medium hover:bg-green-700 transition disabled:opacity-50">
+                {loading ? "Submitting..." : "Submit Application"}
+              </button>
+            </div>
+
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+   // Student Profile Page
+  if (page === "studentProfile") {
+
+    // Show saved profile as bio
+    if (savedProfile && !editingProfile) {
+      const age = savedProfile.dateOfBirth
+        ? Math.floor((new Date() - new Date(savedProfile.dateOfBirth)) / (365.25 * 24 * 60 * 60 * 1000))
+        : null
+
+      return (
+        <div className="min-h-screen font-sans bg-gray-100">
+          <nav className="flex justify-between items-center px-8 py-3 bg-white border-b border-gray-200 shadow-sm">
+            <span className="text-lg font-semibold text-green-600 cursor-pointer" onClick={() => setPage("home")}>UniHire</span>
+            <span className="text-sm text-gray-500 cursor-pointer hover:text-green-600" onClick={() => setPage("studentDashboard")}>Back to jobs</span>
+          </nav>
+
+          <div className="flex justify-center px-6 py-10">
+            <div className="w-full max-w-lg bg-white rounded-xl p-8 border border-gray-200 shadow-sm">
+
+              <div className="flex justify-between items-start mb-6">
+                <div>
+                  <h2 className="text-2xl font-bold text-gray-900">{savedProfile.fullName}</h2>
+                  <p className="text-green-600 text-sm">{savedProfile.course} — {savedProfile.yearOfStudy}</p>
+                  <p className="text-gray-500 text-xs mt-1">{savedProfile.university === "ub" ? "University of Botswana" : "BIUST"}</p>
+                </div>
+                <button onClick={() => setEditingProfile(true)} className="bg-green-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-green-700 transition">
+                  Edit Profile
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4 mb-6">
+                <div className="bg-gray-50 rounded-lg p-3">
+                  <p className="text-gray-400 text-xs mb-1">Age</p>
+                  <p className="text-gray-900 text-sm font-medium">{age ? `${age} years old` : "Not set"}</p>
+                </div>
+                <div className="bg-gray-50 rounded-lg p-3">
+                  <p className="text-gray-400 text-xs mb-1">Nationality</p>
+                  <p className="text-gray-900 text-sm font-medium">{savedProfile.nationality || "Not set"}</p>
+                </div>
+                <div className="bg-gray-50 rounded-lg p-3">
+                  <p className="text-gray-400 text-xs mb-1">Student Number</p>
+                  <p className="text-gray-900 text-sm font-medium">{savedProfile.studentNumber || "Not set"}</p>
+                </div>
+                <div className="bg-gray-50 rounded-lg p-3">
+                  <p className="text-gray-400 text-xs mb-1">Availability</p>
+                  <p className="text-gray-900 text-sm font-medium">{savedProfile.availability || "Not set"}</p>
+                </div>
+              </div>
+
+              <div className="mb-4">
+                <p className="text-gray-400 text-xs mb-1">Skills</p>
+                <p className="text-gray-900 text-sm">{savedProfile.skills || "Not set"}</p>
+              </div>
+
+              <div className="mb-4">
+                <p className="text-gray-400 text-xs mb-1">About Me</p>
+                <p className="text-gray-700 text-sm leading-relaxed">{savedProfile.bio || "Not set"}</p>
+              </div>
+
+            </div>
+          </div>
+        </div>
+      )
+    }
+
+    // Show edit form
+    return (
+      <div className="min-h-screen font-sans bg-gray-100">
+        <nav className="flex justify-between items-center px-8 py-3 bg-white border-b border-gray-200 shadow-sm">
+          <span className="text-lg font-semibold text-green-600 cursor-pointer" onClick={() => setPage("home")}>UniHire</span>
+          <span className="text-sm text-gray-500 cursor-pointer hover:text-green-600" onClick={() => setPage("studentDashboard")}>Back to jobs</span>
+        </nav>
+
+        <div className="flex justify-center px-6 py-10">
+          <div className="w-full max-w-lg bg-white rounded-xl p-8 border border-gray-200 shadow-sm">
+            <h2 className="text-xl font-bold text-gray-800 mb-1">My Profile 👤</h2>
+            <p className="text-gray-500 text-sm mb-6">Complete your profile so employers can find and hire you easily</p>
+
+            <div className="mb-4">
+              <label className="text-gray-700 text-sm mb-1 block font-medium">Full Name</label>
+              <input type="text" placeholder="Enter your full name" value={profileForm.fullName} onChange={(e) => setProfileForm({...profileForm, fullName: e.target.value})} className="w-full px-4 py-2 rounded-lg text-gray-900 placeholder-gray-400 border border-gray-300 focus:outline-none focus:border-green-400 text-sm" />
+            </div>
+
+            <div className="mb-4">
+              <label className="text-gray-700 text-sm mb-1 block font-medium">Date of Birth</label>
+              <input type="date" value={profileForm.dateOfBirth} onChange={(e) => setProfileForm({...profileForm, dateOfBirth: e.target.value})} className="w-full px-4 py-2 rounded-lg text-gray-900 border border-gray-300 focus:outline-none focus:border-green-400 text-sm" />
+            </div>
+
+            <div className="mb-4">
+              <label className="text-gray-700 text-sm mb-1 block font-medium">Nationality</label>
+              <select value={profileForm.nationality} onChange={(e) => setProfileForm({...profileForm, nationality: e.target.value})} className="w-full px-4 py-2 rounded-lg text-gray-900 border border-gray-300 focus:outline-none focus:border-green-400 text-sm">
+                <option value="">Select nationality</option>
+                <option value="Motswana">Motswana</option>
+                <option value="Zimbabwean">Zimbabwean</option>
+                <option value="South African">South African</option>
+                <option value="Zambian">Zambian</option>
+                <option value="Namibian">Namibian</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+
+            <div className="mb-4">
+              <label className="text-gray-700 text-sm mb-1 block font-medium">University</label>
+              <select value={profileForm.university} onChange={(e) => setProfileForm({...profileForm, university: e.target.value})} className="w-full px-4 py-2 rounded-lg text-gray-900 border border-gray-300 focus:outline-none focus:border-green-400 text-sm">
+                <option value="">Select university</option>
+                <option value="ub">University of Botswana (UB)</option>
+                <option value="biust">BIUST</option>
+              </select>
+            </div>
+
+            <div className="mb-4">
+              <label className="text-gray-700 text-sm mb-1 block font-medium">Student Number</label>
+              <input type="text" placeholder="Enter your student number" value={profileForm.studentNumber} onChange={(e) => setProfileForm({...profileForm, studentNumber: e.target.value})} className="w-full px-4 py-2 rounded-lg text-gray-900 placeholder-gray-400 border border-gray-300 focus:outline-none focus:border-green-400 text-sm" />
+            </div>
+
+            <div className="mb-4">
+              <label className="text-gray-700 text-sm mb-1 block font-medium">Course / Field of Study</label>
+              <input type="text" placeholder="e.g. Business Administration, Computer Science" value={profileForm.course} onChange={(e) => setProfileForm({...profileForm, course: e.target.value})} className="w-full px-4 py-2 rounded-lg text-gray-900 placeholder-gray-400 border border-gray-300 focus:outline-none focus:border-green-400 text-sm" />
+            </div>
+
+            <div className="mb-4">
+              <label className="text-gray-700 text-sm mb-1 block font-medium">Year of Study</label>
+              <select value={profileForm.yearOfStudy} onChange={(e) => setProfileForm({...profileForm, yearOfStudy: e.target.value})} className="w-full px-4 py-2 rounded-lg text-gray-900 border border-gray-300 focus:outline-none focus:border-green-400 text-sm">
+                <option value="">Select year</option>
+                <option value="1st Year">1st Year</option>
+                <option value="2nd Year">2nd Year</option>
+                <option value="3rd Year">3rd Year</option>
+                <option value="4th Year">4th Year</option>
+                <option value="5th Year">5th Year</option>
+                <option value="Postgraduate">Postgraduate</option>
+              </select>
+            </div>
+
+            <div className="mb-4">
+              <label className="text-gray-700 text-sm mb-1 block font-medium">Skills</label>
+              <input type="text" placeholder="e.g. Customer service, cashier, cooking, security" value={profileForm.skills} onChange={(e) => setProfileForm({...profileForm, skills: e.target.value})} className="w-full px-4 py-2 rounded-lg text-gray-900 placeholder-gray-400 border border-gray-300 focus:outline-none focus:border-green-400 text-sm" />
+            </div>
+
+            <div className="mb-4">
+              <label className="text-gray-700 text-sm mb-1 block font-medium">Availability</label>
+              <select value={profileForm.availability} onChange={(e) => setProfileForm({...profileForm, availability: e.target.value})} className="w-full px-4 py-2 rounded-lg text-gray-900 border border-gray-300 focus:outline-none focus:border-green-400 text-sm">
+                <option value="">Select availability</option>
+                <option value="Weekdays evenings only">Weekdays evenings only</option>
+                <option value="Weekends only">Weekends only</option>
+                <option value="Night shifts only">Night shifts only</option>
+                <option value="Weekdays and weekends">Weekdays and weekends</option>
+                <option value="Flexible">Fully flexible</option>
+              </select>
+            </div>
+
+            <div className="mb-6">
+              <label className="text-gray-700 text-sm mb-1 block font-medium">About Me</label>
+              <textarea placeholder="Tell employers a little about yourself..." rows={3} value={profileForm.bio} onChange={(e) => setProfileForm({...profileForm, bio: e.target.value})} className="w-full px-4 py-2 rounded-lg text-gray-900 placeholder-gray-400 border border-gray-300 focus:outline-none focus:border-green-400 text-sm resize-none" />
+            </div>
+
+            <div className="flex gap-3">
+              <button onClick={() => { setEditingProfile(false); setPage("studentDashboard") }} className="flex-1 bg-gray-100 text-gray-600 py-2 rounded-lg text-sm font-medium hover:bg-gray-200 transition">Cancel</button>
+              <button onClick={handleSaveProfile} disabled={loading} className="flex-1 bg-green-600 text-white py-2 rounded-lg text-sm font-medium hover:bg-green-700 transition disabled:opacity-50">
+                {loading ? "Saving..." : "Save Profile"}
+              </button>
             </div>
           </div>
         </div>
