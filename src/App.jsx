@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react"
 import { auth, db } from "./firebase"
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } from "firebase/auth"
-import { collection, addDoc, getDocs, deleteDoc, doc } from "firebase/firestore"
+import { collection, addDoc, getDocs, deleteDoc, doc, updateDoc } from "firebase/firestore"
 
 export default function App() {
   const [page, setPage] = useState("home")
@@ -10,6 +10,7 @@ export default function App() {
   const [error, setError] = useState("")
   const [user, setUser] = useState(null)
   const [realJobs, setRealJobs] = useState([])
+  const [employers, setEmployers] = useState([])
   const [applicants, setApplicants] = useState([])
   const [selectedJobId, setSelectedJobId] = useState(null)
   const [signInForm, setSignInForm] = useState({ email: "", password: "", role: "student" })
@@ -27,6 +28,8 @@ export default function App() {
   fullName: "", dateOfBirth: "", nationality: "", university: "", studentNumber: "", course: "", yearOfStudy: "", skills: "", availability: "", bio: ""
 })
   const [selectedJob, setSelectedJob] = useState(null)
+
+  const ADMIN_EMAIL = "202206786@ub.ac.bw"
  
   useEffect(() => {
     const unsubscribe = auth.onAuthStateChanged((currentUser) => {
@@ -46,6 +49,19 @@ export default function App() {
       }
     }
     loadJobs()
+  }, [user])
+
+  useEffect(() => {
+    const loadEmployers = async () => {
+      try {
+        const querySnapshot = await getDocs(collection(db, "employers"))
+        const employersList = querySnapshot.docs.map(employerDoc => ({ id: employerDoc.id, ...employerDoc.data() }))
+        setEmployers(employersList)
+      } catch (err) {
+        console.error("Error loading employers:", err)
+      }
+    }
+    loadEmployers()
   }, [user])
 
   useEffect(() => {
@@ -88,7 +104,11 @@ export default function App() {
         createdAt: new Date()
       })
       setUser(userCredential.user)
-      setPage("studentDashboard")
+      if (userCredential.user.email === ADMIN_EMAIL) {
+        setPage("adminDashboard")
+      } else {
+        setPage("studentDashboard")
+      }
     } catch (err) {
       setError(err.message)
     }
@@ -107,10 +127,18 @@ export default function App() {
         location: employerForm.location,
         email: employerForm.email,
         phone: employerForm.phone,
+        verificationStatus: "pending",
+        verificationReason: "",
         createdAt: new Date()
       })
+      const employerSnapshot = await getDocs(collection(db, "employers"))
+      setEmployers(employerSnapshot.docs.map(employerDoc => ({ id: employerDoc.id, ...employerDoc.data() })))
       setUser(userCredential.user)
-      setPage("employerDashboard")
+      if (userCredential.user.email === ADMIN_EMAIL) {
+        setPage("adminDashboard")
+      } else {
+        setPage("employerDashboard")
+      }
     } catch (err) {
       setError(err.message)
     }
@@ -123,7 +151,9 @@ export default function App() {
     try {
       const userCredential = await signInWithEmailAndPassword(auth, signInForm.email, signInForm.password)
       setUser(userCredential.user)
-      if (signInForm.role === "student") {
+      if (userCredential.user.email === ADMIN_EMAIL) {
+        setPage("adminDashboard")
+      } else if (signInForm.role === "student") {
         setPage("studentDashboard")
       } else {
         setPage("employerDashboard")
@@ -155,7 +185,8 @@ export default function App() {
         employerUid: user?.uid,
         createdAt: new Date(),
         rating: 0,
-        reviews: 0
+        reviews: 0,
+        status: "pending"
       })
       setJobForm({ title: "", description: "", location: "", shiftType: "", shiftHours: "", studentsNeeded: "", contact: "" })
       const querySnapshot = await getDocs(collection(db, "jobs"))
@@ -269,17 +300,85 @@ export default function App() {
     }
   }
 
+  const handleApproveJob = async (jobId) => {
+    try {
+      await updateDoc(doc(db, "jobs", jobId), { status: "approved" })
+      setRealJobs(currentJobs => currentJobs.map(job =>
+        job.id === jobId ? { ...job, status: "approved" } : job
+      ))
+    } catch (err) {
+      console.error("Error approving job:", err)
+      setError("Could not approve this job. Please try again.")
+    }
+  }
+
+  const handleRejectJob = async (jobId) => {
+    if (window.confirm("Are you sure you want to reject and delete this job?")) {
+      try {
+        await deleteDoc(doc(db, "jobs", jobId))
+        setRealJobs(currentJobs => currentJobs.filter(job => job.id !== jobId))
+      } catch (err) {
+        console.error("Error rejecting job:", err)
+        setError("Could not reject this job. Please try again.")
+      }
+    }
+  }
+
+  const handleVerifyCompany = async (employerId) => {
+    try {
+      await updateDoc(doc(db, "employers", employerId), {
+        verificationStatus: "verified",
+        verificationReason: "",
+        verifiedAt: new Date()
+      })
+      setEmployers(currentEmployers => currentEmployers.map(employer =>
+        employer.id === employerId
+          ? { ...employer, verificationStatus: "verified", verificationReason: "", verifiedAt: new Date() }
+          : employer
+      ))
+    } catch (err) {
+      console.error("Error verifying company:", err)
+      setError("Could not verify this company. Check your Firestore permissions and try again.")
+    }
+  }
+
+  const handleRejectCompany = async (employerId) => {
+    const reason = window.prompt("Why are you rejecting this company? (Optional)")
+    if (reason === null) return
+    try {
+      await updateDoc(doc(db, "employers", employerId), {
+        verificationStatus: "rejected",
+        verificationReason: reason.trim(),
+        verifiedAt: null
+      })
+      setEmployers(currentEmployers => currentEmployers.map(employer =>
+        employer.id === employerId
+          ? { ...employer, verificationStatus: "rejected", verificationReason: reason.trim(), verifiedAt: null }
+          : employer
+      ))
+    } catch (err) {
+      console.error("Error rejecting company:", err)
+      setError("Could not reject this company. Check your Firestore permissions and try again.")
+    }
+  }
+
+  const getEmployerForJob = (job) => employers.find(employer => employer.uid === job.employerUid)
+
   const handleViewApplicants = (jobId) => {
     setSelectedJobId(jobId)
     setPage("viewApplicants")
   }
 
   const filteredJobs = realJobs.filter(job => {
+    const employer = employers.find(item => item.uid === job.employerUid)
+    const isApproved = job.status === "approved"
+    const isVerifiedCompany = employer?.verificationStatus === "verified"
     const matchesSearch = job.title?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      job.location?.toLowerCase().includes(searchQuery.toLowerCase())
+      job.location?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      employer?.businessName?.toLowerCase().includes(searchQuery.toLowerCase())
     const matchesLocation = filterLocation === "" || job.location === filterLocation
     const matchesShift = filterShift === "" || job.shiftType === filterShift
-    return matchesSearch && matchesLocation && matchesShift
+    return isApproved && isVerifiedCompany && matchesSearch && matchesLocation && matchesShift
   })
 
   const filteredEmployerJobs = realJobs.filter(job => {
@@ -289,6 +388,16 @@ export default function App() {
     const matchesShift = filterShift === "" || job.shiftType === filterShift
     return isOwner && matchesSearch && matchesLocation && matchesShift
   })
+
+  const getHireCount = (jobId) => {
+    return hiredStudents.filter(h => h.jobId === jobId).length
+  }
+
+  const isJobFilled = (job) => {
+    const hireCount = getHireCount(job.id)
+    const needed = parseInt(job.studentsNeeded) || 0
+    return needed > 0 && hireCount >= needed
+  }
 
   const renderStars = (rating) => {
     const full = Math.floor(rating)
@@ -369,14 +478,29 @@ export default function App() {
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
                 {filteredJobs.map((job) => (
                   <div key={job.id} className="bg-white rounded-lg p-4 border border-gray-200 hover:border-green-400 hover:shadow-sm transition">
-                    <h3 className="text-gray-900 font-semibold text-sm mb-1">{job.title}</h3>
+                    <div className="flex items-center justify-between mb-1">
+                      <h3 className="text-gray-900 font-semibold text-sm">{job.title}</h3>
+                      {isJobFilled(job) && (
+                        <span className="bg-red-100 text-red-500 text-xs px-2 py-0.5 rounded-full">Filled</span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1 flex-wrap mb-1">
+                      <p className="text-gray-600 text-xs">{getEmployerForJob(job)?.businessName || "Verified employer"}</p>
+                      <span className="inline-flex items-center gap-1 bg-green-100 text-green-700 text-[10px] font-semibold px-2 py-0.5 rounded-full">✓ Verified</span>
+                    </div>
                     <p className="text-gray-500 text-xs mb-1">📍 {job.location}</p>
                     <p className="text-gray-500 text-xs mb-2">🕐 {job.shiftHours}</p>
                     <div className="flex items-center gap-1 mb-3">
                       <span className="text-yellow-400 text-xs">{renderStars(job.rating)}</span>
                       <span className="text-gray-500 text-xs">{job.rating} ({job.reviews} reviews)</span>
                     </div>
-                    <button onClick={() => handleApply(job.id)} className="w-full bg-green-600 text-white py-1.5 rounded-lg text-xs font-medium hover:bg-green-700 transition">Apply Now</button>
+                    {isJobFilled(job) ? (
+                      <button disabled className="w-full bg-gray-300 text-gray-500 py-1.5 rounded-lg text-xs font-medium cursor-not-allowed">
+                        Position Filled
+                      </button>
+                    ) : (
+                      <button onClick={() => handleApply(job.id)} className="w-full bg-green-600 text-white py-1.5 rounded-lg text-xs font-medium hover:bg-green-700 transition">Apply Now</button>
+                    )}
                   </div>
                 ))}
               </div>
@@ -398,13 +522,23 @@ export default function App() {
                   <div key={job.id} className="bg-white rounded-lg px-5 py-3 border border-gray-200 hover:border-green-400 hover:shadow-sm transition flex items-center justify-between">
                     <div>
                       <h3 className="text-gray-900 font-semibold text-sm">{job.title}</h3>
+                      <div className="flex items-center gap-1 flex-wrap mt-0.5 mb-1">
+                        <span className="text-gray-600 text-xs">{getEmployerForJob(job)?.businessName || "Verified employer"}</span>
+                        <span className="bg-green-100 text-green-700 text-[10px] font-semibold px-2 py-0.5 rounded-full">✓ Verified</span>
+                      </div>
                       <p className="text-green-600 text-xs">📍 {job.location} &nbsp;🕐 {job.shiftHours}</p>
                       <div className="flex items-center gap-1 mt-0.5">
                         <span className="text-yellow-400 text-xs">{renderStars(job.rating)}</span>
                         <span className="text-gray-400 text-xs">{job.rating} ({job.reviews} reviews)</span>
                       </div>
                     </div>
-                    <button onClick={() => handleApply(job.id)} className="bg-green-600 text-white px-4 py-1.5 rounded-lg text-xs font-medium hover:bg-green-700 transition ml-4 whitespace-nowrap">Apply Now</button>
+                    {isJobFilled(job) ? (
+                      <button disabled className="bg-gray-300 text-gray-500 px-4 py-1.5 rounded-lg text-xs font-medium cursor-not-allowed ml-4 whitespace-nowrap">
+                        Position Filled
+                      </button>
+                    ) : (
+                      <button onClick={() => handleApply(job.id)} className="bg-green-600 text-white px-4 py-1.5 rounded-lg text-xs font-medium hover:bg-green-700 transition ml-4 whitespace-nowrap">Apply Now</button>
+                    )}
                   </div>
                 ))}
               </div>
@@ -849,7 +983,13 @@ export default function App() {
                     <div key={job.id} className="bg-white rounded-lg p-4 border border-gray-200 hover:border-blue-400 hover:shadow-sm transition">
                       <h3 className="text-gray-900 font-semibold text-sm mb-1">{job.title}</h3>
                       <p className="text-blue-600 text-xs mb-1">📍 {job.location}</p>
-                      <p className="text-gray-500 text-xs mb-3">🕐 {job.shiftHours}</p>
+                      <p className="text-gray-500 text-xs mb-1">🕐 {job.shiftHours}</p>
+                      <div className="flex items-center gap-1 mb-3">
+                        <p className="text-gray-500 text-xs">👥 {getHireCount(job.id)}/{job.studentsNeeded || "?"} hired</p>
+                        {isJobFilled(job) && (
+                          <span className="bg-red-100 text-red-500 text-xs px-2 py-0.5 rounded-full">Filled</span>
+                        )}
+                      </div>
                       <div className="flex gap-2">
                         <button onClick={() => handleViewApplicants(job.id)} className="flex-1 bg-gray-100 text-gray-600 py-1.5 rounded-lg text-xs font-medium hover:bg-gray-200 transition">View Applicants</button>
                         <button onClick={() => handleRemoveJob(job.id)} className="flex-1 bg-red-50 text-red-500 py-1.5 rounded-lg text-xs font-medium hover:bg-red-100 transition">Remove</button>
@@ -865,6 +1005,7 @@ export default function App() {
                       <div>
                         <h3 className="text-gray-900 font-semibold text-sm">{job.title}</h3>
                         <p className="text-blue-600 text-xs">📍 {job.location} &nbsp;🕐 {job.shiftHours}</p>
+                        <p className="text-gray-500 text-xs">👥 {getHireCount(job.id)}/{job.studentsNeeded || "?"} hired {isJobFilled(job) && "— Filled"}</p>
                       </div>
                       <div className="flex gap-2 ml-4">
                         <button onClick={() => handleViewApplicants(job.id)} className="bg-gray-100 text-gray-600 px-3 py-1.5 rounded-lg text-xs font-medium hover:bg-gray-200 transition whitespace-nowrap">View Applicants</button>
@@ -1303,6 +1444,182 @@ export default function App() {
                 {loading ? "Saving..." : "Save Profile"}
               </button>
             </div>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  // Admin Dashboard
+  if (page === "adminDashboard") {
+    const pendingJobs = realJobs.filter(job => job.status === "pending" || !job.status)
+    const approvedJobs = realJobs.filter(job => job.status === "approved")
+
+    return (
+      <div className="min-h-screen font-sans bg-gray-100">
+        <nav className="flex justify-between items-center px-8 py-3 bg-white border-b border-gray-200 shadow-sm">
+          <span className="text-lg font-semibold text-purple-600">UniHire Admin</span>
+          <span className="text-sm text-gray-500 cursor-pointer hover:text-purple-600" onClick={handleSignOut}>Sign out</span>
+        </nav>
+
+        <div className="px-8 pt-6 pb-3">
+          <h2 className="text-xl font-bold text-gray-800 mb-1">Admin Dashboard 🛡️</h2>
+          <p className="text-gray-500 text-sm">Verify companies and approve job listings before they go live</p>
+          {error && <p className="text-red-600 text-sm mt-3">{error}</p>}
+        </div>
+
+        <div className="px-8 pb-6 flex gap-4">
+          <div className="bg-white rounded-xl px-6 py-4 border border-gray-200 flex-1 text-center">
+            <p className="text-2xl font-bold text-yellow-500">{pendingJobs.length}</p>
+            <p className="text-gray-400 text-xs mt-1">Pending Review</p>
+          </div>
+          <div className="bg-white rounded-xl px-6 py-4 border border-gray-200 flex-1 text-center">
+            <p className="text-2xl font-bold text-green-600">{approvedJobs.length}</p>
+            <p className="text-gray-400 text-xs mt-1">Approved</p>
+          </div>
+          <div className="bg-white rounded-xl px-6 py-4 border border-gray-200 flex-1 text-center">
+            <p className="text-2xl font-bold text-gray-900">{realJobs.length}</p>
+            <p className="text-gray-400 text-xs mt-1">Total Jobs</p>
+          </div>
+        </div>
+
+        <div className="px-8 pb-12">
+          <h3 className="text-gray-700 font-semibold text-sm mb-3 uppercase tracking-wide">Company Verification</h3>
+          <p className="text-gray-500 text-sm mb-4">Review company details and supporting evidence before marking a business as verified.</p>
+          {(() => {
+            const pendingCompanies = employers.filter(employer => !employer.verificationStatus || employer.verificationStatus === "pending")
+            const verifiedCompanies = employers.filter(employer => employer.verificationStatus === "verified")
+            const rejectedCompanies = employers.filter(employer => employer.verificationStatus === "rejected")
+            return (
+              <>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4">
+                  <div className="bg-white rounded-lg border border-yellow-200 p-4"><p className="text-2xl font-bold text-yellow-600">{pendingCompanies.length}</p><p className="text-xs text-gray-500">Pending companies</p></div>
+                  <div className="bg-white rounded-lg border border-green-200 p-4"><p className="text-2xl font-bold text-green-600">{verifiedCompanies.length}</p><p className="text-xs text-gray-500">Verified companies</p></div>
+                  <div className="bg-white rounded-lg border border-red-200 p-4"><p className="text-2xl font-bold text-red-500">{rejectedCompanies.length}</p><p className="text-xs text-gray-500">Rejected companies</p></div>
+                </div>
+                {pendingCompanies.length === 0 ? (
+                  <div className="bg-white rounded-xl p-8 border border-gray-200 text-center mb-6"><p className="text-gray-500 text-sm">No companies are waiting for verification.</p></div>
+                ) : (
+                  <div className="flex flex-col gap-3 mb-6">
+                    {pendingCompanies.map(employer => (
+                      <div key={employer.id} className="bg-white rounded-xl border border-yellow-200 shadow-sm p-5">
+                        <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-4">
+                          <div className="flex-1">
+                            <div className="flex items-center gap-2 flex-wrap mb-2">
+                              <h4 className="font-semibold text-gray-900">{employer.businessName || "Unnamed company"}</h4>
+                              <span className="bg-yellow-100 text-yellow-700 text-xs px-2 py-1 rounded-full">Pending verification</span>
+                            </div>
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-sm">
+                              <p className="text-gray-600"><span className="text-gray-400">Business type:</span> {employer.businessType || "Not provided"}</p>
+                              <p className="text-gray-600"><span className="text-gray-400">Location:</span> {employer.location || "Not provided"}</p>
+                              <p className="text-gray-600"><span className="text-gray-400">Email:</span> {employer.email || "Not provided"}</p>
+                              <p className="text-gray-600"><span className="text-gray-400">Phone:</span> {employer.phone || "Not provided"}</p>
+                              <p className="text-gray-600 md:col-span-2"><span className="text-gray-400">UID:</span> <span className="text-xs break-all">{employer.uid || "Not available"}</span></p>
+                            </div>
+                            <p className="text-amber-700 text-xs mt-3">Before approving, independently check the business identity and any registration documents provided. This version does not yet include document uploads.</p>
+                          </div>
+                          <div className="flex md:flex-col gap-2 md:min-w-32">
+                            <button onClick={() => handleVerifyCompany(employer.id)} className="flex-1 bg-green-600 text-white px-4 py-2 rounded-lg text-xs font-semibold hover:bg-green-700">✓ Verify</button>
+                            <button onClick={() => handleRejectCompany(employer.id)} className="flex-1 bg-red-50 text-red-600 px-4 py-2 rounded-lg text-xs font-semibold hover:bg-red-100">Reject</button>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {verifiedCompanies.length > 0 && (
+                  <div className="bg-white rounded-xl border border-green-200 p-4 mb-4">
+                    <h4 className="font-semibold text-sm text-gray-800 mb-3">Verified companies</h4>
+                    <div className="flex flex-col gap-2">
+                      {verifiedCompanies.map(employer => (
+                        <div key={employer.id} className="flex items-center justify-between gap-3 border-b border-gray-100 pb-2 last:border-0 last:pb-0">
+                          <div><p className="text-sm font-medium text-gray-900">{employer.businessName || "Unnamed company"}</p><p className="text-xs text-gray-500">{employer.email || "No email"} · {employer.location || "Location not provided"}</p></div>
+                          <button onClick={() => handleRejectCompany(employer.id)} className="text-xs text-red-600 hover:underline">Revoke verification</button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {rejectedCompanies.length > 0 && (
+                  <div className="bg-white rounded-xl border border-red-200 p-4 mb-8">
+                    <h4 className="font-semibold text-sm text-gray-800 mb-3">Rejected companies</h4>
+                    <div className="flex flex-col gap-2">
+                      {rejectedCompanies.map(employer => (
+                        <div key={employer.id} className="flex items-center justify-between gap-3 border-b border-gray-100 pb-2 last:border-0 last:pb-0">
+                          <div><p className="text-sm font-medium text-gray-900">{employer.businessName || "Unnamed company"}</p><p className="text-xs text-gray-500">{employer.verificationReason || "No reason recorded"}</p></div>
+                          <button onClick={() => handleVerifyCompany(employer.id)} className="text-xs text-green-700 hover:underline">Verify anyway</button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </>
+            )
+          })()}
+
+          <h3 className="text-gray-700 font-semibold text-sm mb-3 uppercase tracking-wide">Pending Job Approval</h3>
+          {pendingJobs.length === 0 ? (
+            <div className="bg-white rounded-xl p-12 border border-gray-200 text-center mb-6">
+              <div className="text-4xl mb-3">✅</div>
+              <p className="text-gray-500 text-sm">No jobs pending review</p>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-3 mb-8">
+              {pendingJobs.map(job => (
+                <div key={job.id} className="bg-white rounded-xl border border-yellow-200 shadow-sm overflow-hidden">
+                  <div className="bg-yellow-50 px-6 py-3 flex items-center justify-between">
+                    <div>
+                      <p className="text-gray-900 font-semibold text-sm">{job.title}</p>
+                      <p className="text-gray-400 text-xs">📍 {job.location} &nbsp;🕐 {job.shiftHours}</p>
+                    </div>
+                    <span className="bg-yellow-100 text-yellow-700 text-xs font-semibold px-3 py-1 rounded-full">⏳ Pending</span>
+                  </div>
+                  <div className="px-6 py-4">
+                    <div className="grid grid-cols-2 gap-3 mb-4">
+                      <div>
+                        <p className="text-gray-400 text-xs">Shift Type</p>
+                        <p className="text-gray-800 text-sm font-medium">{job.shiftType || "Not specified"}</p>
+                      </div>
+                      <div>
+                        <p className="text-gray-400 text-xs">Students Needed</p>
+                        <p className="text-gray-800 text-sm font-medium">{job.studentsNeeded || "Not specified"}</p>
+                      </div>
+                      <div>
+                        <p className="text-gray-400 text-xs">Contact</p>
+                        <p className="text-gray-800 text-sm font-medium">{job.contact || "Not specified"}</p>
+                      </div>
+                      <div>
+                        <p className="text-gray-400 text-xs">Employer UID</p>
+                        <p className="text-gray-800 text-xs font-medium truncate">{job.employerUid || "Not available"}</p>
+                      </div>
+                    </div>
+                    {job.description && (
+                      <div className="bg-gray-50 rounded-lg px-4 py-3 mb-4">
+                        <p className="text-gray-400 text-xs mb-1">Description</p>
+                        <p className="text-gray-700 text-sm">{job.description}</p>
+                      </div>
+                    )}
+                    <div className="flex gap-2 pt-2 border-t border-gray-100">
+                      <button onClick={() => handleApproveJob(job.id)} className="flex-1 bg-green-600 text-white py-2 rounded-lg text-xs font-semibold hover:bg-green-700 transition">✅ Approve</button>
+                      <button onClick={() => handleRejectJob(job.id)} className="flex-1 bg-red-50 text-red-500 py-2 rounded-lg text-xs font-semibold hover:bg-red-100 transition">❌ Reject</button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <h3 className="text-gray-700 font-semibold text-sm mb-3 uppercase tracking-wide">Approved Jobs</h3>
+          <div className="flex flex-col gap-2">
+            {approvedJobs.map(job => (
+              <div key={job.id} className="bg-white rounded-lg px-5 py-3 border border-green-200 flex items-center justify-between">
+                <div>
+                  <p className="text-gray-900 font-semibold text-sm">{job.title}</p>
+                  <p className="text-gray-500 text-xs">📍 {job.location} &nbsp;🕐 {job.shiftHours}</p>
+                </div>
+                <span className="bg-green-100 text-green-700 text-xs font-semibold px-3 py-1 rounded-full">✅ Live</span>
+              </div>
+            ))}
           </div>
         </div>
       </div>
