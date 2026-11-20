@@ -15,7 +15,7 @@ export default function App() {
   const [selectedJobId, setSelectedJobId] = useState(null)
   const [signInForm, setSignInForm] = useState({ email: "", password: "", role: "student" })
   const [studentForm, setStudentForm] = useState({ fullName: "", university: "", studentNumber: "", email: "", password: "" })
-  const [employerForm, setEmployerForm] = useState({ businessName: "", businessType: "", location: "", email: "", phone: "", password: "" })
+  const [employerForm, setEmployerForm] = useState({ businessName: "", businessType: "", location: "", email: "", phone: "", password: "", cipaNumber: "", address: "" })
   const [jobForm, setJobForm] = useState({ title: "", description: "", location: "", shiftType: "", shiftHours: "", studentsNeeded: "", contact: "" })
   const [hiredStudents, setHiredStudents] = useState([])
   const [savedProfile, setSavedProfile] = useState(null)
@@ -23,71 +23,46 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState("")
   const [filterLocation, setFilterLocation] = useState("")
   const [filterShift, setFilterShift] = useState("")
+  const [verifiedOnly, setVerifiedOnly] = useState(false)
   const [applyForm, setApplyForm] = useState({ experience: "", skills: "", availability: "", course: "", coverNote: "", whatsapp: "" })
    const [profileForm, setProfileForm] = useState({
   fullName: "", dateOfBirth: "", nationality: "", university: "", studentNumber: "", course: "", yearOfStudy: "", skills: "", availability: "", bio: ""
 })
   const [selectedJob, setSelectedJob] = useState(null)
 
-  const ADMIN_EMAIL = "202206786@ub.ac.bw"
+    const ADMIN_EMAIL = "unihireadmin@gmail.com"
  
   useEffect(() => {
     const unsubscribe = auth.onAuthStateChanged((currentUser) => {
-      if (currentUser) setUser(currentUser)
+      setUser(currentUser)
     })
     return () => unsubscribe()
   }, [])
 
-    useEffect(() => {
-    const loadJobs = async () => {
-      try {
-        const querySnapshot = await getDocs(collection(db, "jobs"))
-        const jobsList = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))
-        setRealJobs(jobsList)
-      } catch (err) {
-        console.error("Error loading jobs:", err)
-      }
-    }
-    loadJobs()
-  }, [user])
-
   useEffect(() => {
-    const loadEmployers = async () => {
+    if (!user) return
+    const loadAll = async () => {
       try {
-        const querySnapshot = await getDocs(collection(db, "employers"))
-        const employersList = querySnapshot.docs.map(employerDoc => ({ id: employerDoc.id, ...employerDoc.data() }))
-        setEmployers(employersList)
-      } catch (err) {
-        console.error("Error loading employers:", err)
-      }
-    }
-    loadEmployers()
-  }, [user])
+        const jobsSnap = await getDocs(collection(db, "jobs"))
+        setRealJobs(jobsSnap.docs.map(d => ({ id: d.id, ...d.data() })))
+      } catch (err) { console.error("Error loading jobs:", err) }
 
-  useEffect(() => {
-    const loadApplicants = async () => {
       try {
-        const querySnapshot = await getDocs(collection(db, "applications"))
-        const appList = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))
-        setApplicants(appList)
-      } catch (err) {
-        console.error("Error loading applicants:", err)
-      }
-    }
-    loadApplicants()
-  }, [])
+        const appSnap = await getDocs(collection(db, "applications"))
+        setApplicants(appSnap.docs.map(d => ({ id: d.id, ...d.data() })))
+      } catch (err) { console.error("Error loading applicants:", err) }
 
-  useEffect(() => {
-    const loadHires = async () => {
       try {
-        const querySnapshot = await getDocs(collection(db, "hires"))
-        const hiresList = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))
-        setHiredStudents(hiresList)
-      } catch (err) {
-        console.error("Error loading hires:", err)
-      }
+        const hireSnap = await getDocs(collection(db, "hires"))
+        setHiredStudents(hireSnap.docs.map(d => ({ id: d.id, ...d.data() })))
+      } catch (err) { console.error("Error loading hires:", err) }
+
+      try {
+        const empSnap = await getDocs(collection(db, "employers"))
+        setEmployers(empSnap.docs.map(d => ({ id: d.id, ...d.data() })))
+      } catch (err) { console.error("Error loading employers:", err) }
     }
-    loadHires()
+    loadAll()
   }, [user])
 
   const handleStudentSignup = async () => {
@@ -127,6 +102,9 @@ export default function App() {
         location: employerForm.location,
         email: employerForm.email,
         phone: employerForm.phone,
+        cipaNumber: employerForm.cipaNumber,
+        address: employerForm.address,
+        verified: false,
         verificationStatus: "pending",
         verificationReason: "",
         createdAt: new Date()
@@ -145,13 +123,14 @@ export default function App() {
     setLoading(false)
   }
 
-  const handleSignIn = async () => {
+   const handleSignIn = async () => {
     setLoading(true)
     setError("")
     try {
-      const userCredential = await signInWithEmailAndPassword(auth, signInForm.email, signInForm.password)
+      const userCredential = await signInWithEmailAndPassword(auth, signInForm.email.trim(), signInForm.password)
       setUser(userCredential.user)
-      if (userCredential.user.email === ADMIN_EMAIL) {
+      const isAdmin = userCredential.user.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()
+      if (isAdmin) {
         setPage("adminDashboard")
       } else if (signInForm.role === "student") {
         setPage("studentDashboard")
@@ -174,6 +153,12 @@ export default function App() {
     setLoading(true)
     setError("")
     try {
+      const currentUid = auth.currentUser?.uid
+      if (!currentUid) {
+        setError("You are not signed in. Please sign in again.")
+        setLoading(false)
+        return
+      }
       await addDoc(collection(db, "jobs"), {
         title: jobForm.title,
         description: jobForm.description,
@@ -182,7 +167,7 @@ export default function App() {
         shiftHours: jobForm.shiftHours,
         studentsNeeded: jobForm.studentsNeeded,
         contact: jobForm.contact,
-        employerUid: user?.uid,
+        employerUid: currentUid,
         createdAt: new Date(),
         rating: 0,
         reviews: 0,
@@ -190,8 +175,8 @@ export default function App() {
       })
       setJobForm({ title: "", description: "", location: "", shiftType: "", shiftHours: "", studentsNeeded: "", contact: "" })
       const querySnapshot = await getDocs(collection(db, "jobs"))
-      const jobsList = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))
-      setRealJobs(jobsList)
+      setRealJobs(querySnapshot.docs.map(d => ({ id: d.id, ...d.data() })))
+      alert("Job submitted! It will go live once UniHire approves it.")
       setPage("employerDashboard")
     } catch (err) {
       setError(err.message)
@@ -226,7 +211,7 @@ export default function App() {
         appliedAt: new Date(),
         status: "pending"
       })
-      setApplyForm({ experience: "", skills: "", availability: "", course: "", coverNote: "" })
+      setApplyForm({ experience: "", skills: "", availability: "", course: "", coverNote: "", whatsapp: "" })
       setPage("studentDashboard")
       alert("Application submitted successfully!")
     } catch (err) {
@@ -267,7 +252,7 @@ export default function App() {
     const contractEnd = prompt("Enter contract end date (e.g. 2026-11-30):")
     if (!contractEnd) return
     try {
-      await addDoc(collection(db, "hires"), {
+      const hireData = {
         jobId: app.jobId,
         jobTitle: app.jobTitle,
         studentUid: app.studentUid,
@@ -282,7 +267,9 @@ export default function App() {
         contractEnd: new Date(contractEnd),
         status: "active",
         hiredAt: new Date()
-      })
+      }
+      const hireRef = await addDoc(collection(db, "hires"), hireData)
+      setHiredStudents(prev => [...prev, { id: hireRef.id, ...hireData }])
       alert(`${app.studentEmail} has been hired successfully!`)
     } catch (err) {
       console.error("Error hiring student:", err)
@@ -364,22 +351,33 @@ export default function App() {
 
   const getEmployerForJob = (job) => employers.find(employer => employer.uid === job.employerUid)
 
+  const isEmployerVerified = (job) => getEmployerForJob(job)?.verificationStatus === "verified"
+
+  const renderVerifiedBadge = (job) => isEmployerVerified(job) ? (
+    <span className="bg-green-100 text-green-700 text-[10px] font-semibold px-2 py-0.5 rounded-full">✓ Verified</span>
+  ) : (
+    <span className="bg-gray-100 text-gray-600 text-[10px] font-semibold px-2 py-0.5 rounded-full">Not yet verified</span>
+  )
+
   const handleViewApplicants = (jobId) => {
     setSelectedJobId(jobId)
     setPage("viewApplicants")
   }
 
-  const filteredJobs = realJobs.filter(job => {
-    const employer = employers.find(item => item.uid === job.employerUid)
-    const isApproved = job.status === "approved"
-    const isVerifiedCompany = employer?.verificationStatus === "verified"
-    const matchesSearch = job.title?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      job.location?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      employer?.businessName?.toLowerCase().includes(searchQuery.toLowerCase())
-    const matchesLocation = filterLocation === "" || job.location === filterLocation
-    const matchesShift = filterShift === "" || job.shiftType === filterShift
-    return isApproved && isVerifiedCompany && matchesSearch && matchesLocation && matchesShift
-  })
+  const filteredJobs = realJobs
+    .filter(job => {
+      const employer = getEmployerForJob(job)
+      const isApproved = job.status === "approved"
+      const isRejected = employer?.verificationStatus === "rejected"
+      const matchesVerified = !verifiedOnly || employer?.verificationStatus === "verified"
+      const matchesSearch = job.title?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        job.location?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        employer?.businessName?.toLowerCase().includes(searchQuery.toLowerCase())
+      const matchesLocation = filterLocation === "" || job.location === filterLocation
+      const matchesShift = filterShift === "" || job.shiftType === filterShift
+      return isApproved && !isRejected && matchesVerified && matchesSearch && matchesLocation && matchesShift
+    })
+    .sort((a, b) => Number(isEmployerVerified(b)) - Number(isEmployerVerified(a)))
 
   const filteredEmployerJobs = realJobs.filter(job => {
     const isOwner = job.employerUid === user?.uid
@@ -453,9 +451,13 @@ export default function App() {
             <option value="Evenings">Evening</option>
             <option value="Flexible">Flexible</option>
           </select>
-          {(searchQuery || filterLocation || filterShift) && (
+          <label className="flex items-center gap-2 text-sm text-gray-600 cursor-pointer">
+            <input type="checkbox" checked={verifiedOnly} onChange={(e) => setVerifiedOnly(e.target.checked)} />
+            Verified employers only
+          </label>
+          {(searchQuery || filterLocation || filterShift || verifiedOnly) && (
             <button
-              onClick={() => { setSearchQuery(""); setFilterLocation(""); setFilterShift("") }}
+              onClick={() => { setSearchQuery(""); setFilterLocation(""); setFilterShift(""); setVerifiedOnly(false) }}
               className="px-3 py-2 rounded-lg border border-red-200 text-red-500 text-sm hover:bg-red-50 transition">
               Clear filters
             </button>
@@ -485,8 +487,8 @@ export default function App() {
                       )}
                     </div>
                     <div className="flex items-center gap-1 flex-wrap mb-1">
-                      <p className="text-gray-600 text-xs">{getEmployerForJob(job)?.businessName || "Verified employer"}</p>
-                      <span className="inline-flex items-center gap-1 bg-green-100 text-green-700 text-[10px] font-semibold px-2 py-0.5 rounded-full">✓ Verified</span>
+                      <p className="text-gray-600 text-xs">{getEmployerForJob(job)?.businessName || "Employer"}</p>
+                      {renderVerifiedBadge(job)}
                     </div>
                     <p className="text-gray-500 text-xs mb-1">📍 {job.location}</p>
                     <p className="text-gray-500 text-xs mb-2">🕐 {job.shiftHours}</p>
@@ -523,8 +525,8 @@ export default function App() {
                     <div>
                       <h3 className="text-gray-900 font-semibold text-sm">{job.title}</h3>
                       <div className="flex items-center gap-1 flex-wrap mt-0.5 mb-1">
-                        <span className="text-gray-600 text-xs">{getEmployerForJob(job)?.businessName || "Verified employer"}</span>
-                        <span className="bg-green-100 text-green-700 text-[10px] font-semibold px-2 py-0.5 rounded-full">✓ Verified</span>
+                        <span className="text-gray-600 text-xs">{getEmployerForJob(job)?.businessName || "Employer"}</span>
+                        {renderVerifiedBadge(job)}
                       </div>
                       <p className="text-green-600 text-xs">📍 {job.location} &nbsp;🕐 {job.shiftHours}</p>
                       <div className="flex items-center gap-1 mt-0.5">
@@ -1072,6 +1074,14 @@ export default function App() {
                 <label className="text-white text-sm mb-1 block">Phone Number</label>
                 <input type="tel" placeholder="+267 7X XXX XXX" value={employerForm.phone} onChange={(e) => setEmployerForm({...employerForm, phone: e.target.value})} className="w-full px-4 py-2 rounded-lg text-gray-900 placeholder-gray-500 border border-gray-300 focus:outline-none focus:border-blue-400" />
               </div>
+              <div className="mb-4">
+                <label className="text-white text-sm mb-1 block">CIPA Registration Number</label>
+                <input type="text" placeholder="e.g. BW00001234567" value={employerForm.cipaNumber} onChange={(e) => setEmployerForm({...employerForm, cipaNumber: e.target.value})} className="w-full px-4 py-2 rounded-lg text-gray-900 placeholder-gray-500 border border-gray-300 focus:outline-none focus:border-blue-400" />
+              </div>
+              <div className="mb-4">
+                <label className="text-white text-sm mb-1 block">Physical Business Address</label>
+                <input type="text" placeholder="e.g. Plot 123, Main Mall, Palapye" value={employerForm.address} onChange={(e) => setEmployerForm({...employerForm, address: e.target.value})} className="w-full px-4 py-2 rounded-lg text-gray-900 placeholder-gray-500 border border-gray-300 focus:outline-none focus:border-blue-400" />
+              </div>
               <div className="mb-6">
                 <label className="text-white text-sm mb-1 block">Password</label>
                 <input type="password" placeholder="Create a password" value={employerForm.password} onChange={(e) => setEmployerForm({...employerForm, password: e.target.value})} className="w-full px-4 py-2 rounded-lg text-gray-900 placeholder-gray-500 border border-gray-300 focus:outline-none focus:border-blue-400" />
@@ -1203,6 +1213,22 @@ export default function App() {
               <p className="text-gray-900 font-bold text-lg">{selectedJob?.title}</p>
               <p className="text-gray-500 text-xs">📍 {selectedJob?.location} &nbsp;🕐 {selectedJob?.shiftHours}</p>
             </div>
+
+            <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 mb-6">
+              <p className="text-yellow-800 font-semibold text-xs mb-1">⚠️ Stay safe</p>
+              <p className="text-yellow-700 text-xs leading-relaxed">
+                UniHire reviews employers before jobs go live, but always meet your employer in a public place first. Never pay money to get a job. Never share your bank details or ID. If something feels wrong, stop and contact us immediately.
+              </p>
+            </div>
+
+            {selectedJob && !isEmployerVerified(selectedJob) && (
+              <div className="bg-orange-50 border border-orange-300 rounded-lg p-4 mb-6">
+                <p className="text-orange-800 font-semibold text-xs mb-1">This employer is not yet verified</p>
+                <p className="text-orange-700 text-xs leading-relaxed">
+                  UniHire has reviewed this job listing but has not yet verified the business itself. Take extra care: meet in a public place, tell a friend where you are going, and never pay or share ID or bank details.
+                </p>
+              </div>
+            )}
 
             <h2 className="text-xl font-bold text-gray-800 mb-1">Your Application</h2>
             <p className="text-gray-500 text-sm mb-6">Help the employer know why you are the right fit</p>
@@ -1588,10 +1614,18 @@ export default function App() {
                         <p className="text-gray-400 text-xs">Contact</p>
                         <p className="text-gray-800 text-sm font-medium">{job.contact || "Not specified"}</p>
                       </div>
-                      <div>
-                        <p className="text-gray-400 text-xs">Employer UID</p>
-                        <p className="text-gray-800 text-xs font-medium truncate">{job.employerUid || "Not available"}</p>
-                      </div>
+                      {(() => {
+                        const emp = employers.find(e => e.uid === job.employerUid)
+                        return (
+                          <div className="col-span-2 bg-blue-50 rounded-lg px-4 py-3">
+                            <p className="text-blue-400 text-xs mb-1 font-medium">EMPLOYER DETAILS</p>
+                            <p className="text-gray-800 text-sm font-medium">{emp?.businessName || "Unknown"}</p>
+                            <p className="text-gray-600 text-xs">CIPA: {emp?.cipaNumber || "Not provided"}</p>
+                            <p className="text-gray-600 text-xs">Address: {emp?.address || "Not provided"}</p>
+                            <p className="text-gray-600 text-xs">Phone: {emp?.phone || "Not provided"}</p>
+                          </div>
+                        )
+                      })() }
                     </div>
                     {job.description && (
                       <div className="bg-gray-50 rounded-lg px-4 py-3 mb-4">
