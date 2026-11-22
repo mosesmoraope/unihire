@@ -1,19 +1,23 @@
 import { useState, useEffect } from "react"
 import { auth, db } from "./firebase"
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } from "firebase/auth"
-import { collection, addDoc, getDocs, deleteDoc, doc, updateDoc } from "firebase/firestore"
+import { collection, addDoc, getDocs, deleteDoc, doc, updateDoc, query, where, increment, setDoc, getDoc } from "firebase/firestore"
 
 export default function App() {
   const [page, setPage] = useState("home")
   const [view, setView] = useState("grid")
   const [loading, setLoading] = useState(false)
+  const [jobsLoading, setJobsLoading] = useState(true)
   const [error, setError] = useState("")
   const [user, setUser] = useState(null)
   const [realJobs, setRealJobs] = useState([])
   const [employers, setEmployers] = useState([])
   const [applicants, setApplicants] = useState([])
+  const [reports, setReports] = useState([])
+  const [reportingJob, setReportingJob] = useState(null)
+  const [reportForm, setReportForm] = useState({ reason: "", details: "" })
   const [selectedJobId, setSelectedJobId] = useState(null)
-  const [signInForm, setSignInForm] = useState({ email: "", password: "", role: "student" })
+  const [signInForm, setSignInForm] = useState({ email: "", password: "" })
   const [studentForm, setStudentForm] = useState({ fullName: "", university: "", studentNumber: "", email: "", password: "" })
   const [employerForm, setEmployerForm] = useState({ businessName: "", businessType: "", location: "", email: "", phone: "", password: "", cipaNumber: "", address: "" })
   const [jobForm, setJobForm] = useState({ title: "", description: "", location: "", shiftType: "", shiftHours: "", studentsNeeded: "", contact: "" })
@@ -24,58 +28,130 @@ export default function App() {
   const [filterLocation, setFilterLocation] = useState("")
   const [filterShift, setFilterShift] = useState("")
   const [verifiedOnly, setVerifiedOnly] = useState(false)
-  const [applyForm, setApplyForm] = useState({ experience: "", skills: "", availability: "", course: "", coverNote: "", whatsapp: "" })
+  const [acceptedTerms, setAcceptedTerms] = useState(false)
+  const [legalFrom, setLegalFrom] = useState("home")
+  const [applyForm, setApplyForm] = useState({ experience: "", skills: "", availability: "", course: "", coverNote: "", whatsapp: "", dateOfBirth: "" })
    const [profileForm, setProfileForm] = useState({
-  fullName: "", dateOfBirth: "", nationality: "", university: "", studentNumber: "", course: "", yearOfStudy: "", skills: "", availability: "", bio: ""
+  fullName: "", nationality: "", university: "", studentNumber: "", course: "", yearOfStudy: "", skills: "", availability: "", bio: ""
 })
   const [selectedJob, setSelectedJob] = useState(null)
 
     const ADMIN_EMAIL = "unihireadmin@gmail.com"
  
   useEffect(() => {
-    const unsubscribe = auth.onAuthStateChanged((currentUser) => {
+    const unsubscribe = auth.onAuthStateChanged(async (currentUser) => {
       setUser(currentUser)
+      if (!currentUser) return
+      try {
+        let target = null
+        if (currentUser.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()) target = "adminDashboard"
+        else {
+          const snap = await getDoc(doc(db, "users", currentUser.uid))
+          if (snap.exists()) target = snap.data().role === "employer" ? "employerDashboard" : "studentDashboard"
+        }
+        if (target) setPage(p => (p === "home" ? target : p))
+      } catch (err) { console.error("Error checking role:", err) }
     })
     return () => unsubscribe()
   }, [])
 
   useEffect(() => {
+    if (!user) {
+      setSavedProfile(null)
+      return
+    }
+    const loadProfile = async () => {
+      try {
+        const snap = await getDoc(doc(db, "profiles", user.uid))
+        if (snap.exists()) {
+          const { uid, email, updatedAt, ...rest } = snap.data()
+          setProfileForm(current => ({ ...current, ...rest }))
+          setSavedProfile(rest)
+        } else {
+          setSavedProfile(null)
+        }
+      } catch (err) {
+        console.error("Error loading profile:", err)
+      }
+    }
+    loadProfile()
+  }, [user])
+
+  useEffect(() => {
     if (!user) return
+    const isAdminUser = user.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()
+    const toList = (snap) => snap.docs.map(d => ({ id: d.id, ...d.data() }))
+    const mergeById = (...lists) => {
+      const map = new Map()
+      lists.flat().forEach(item => map.set(item.id, item))
+      return [...map.values()]
+    }
+
     const loadAll = async () => {
       try {
-        const jobsSnap = await getDocs(collection(db, "jobs"))
-        setRealJobs(jobsSnap.docs.map(d => ({ id: d.id, ...d.data() })))
+        setRealJobs(toList(await getDocs(collection(db, "jobs"))))
       } catch (err) { console.error("Error loading jobs:", err) }
 
       try {
-        const appSnap = await getDocs(collection(db, "applications"))
-        setApplicants(appSnap.docs.map(d => ({ id: d.id, ...d.data() })))
+        setEmployers(toList(await getDocs(collection(db, "employers"))))
+      } catch (err) { console.error("Error loading employers:", err) }
+
+      try {
+        if (isAdminUser) {
+          setApplicants(toList(await getDocs(collection(db, "applications"))))
+        } else {
+          const [mine, forMe] = await Promise.all([
+            getDocs(query(collection(db, "applications"), where("studentUid", "==", user.uid))),
+            getDocs(query(collection(db, "applications"), where("employerUid", "==", user.uid)))
+          ])
+          setApplicants(mergeById(toList(mine), toList(forMe)))
+        }
       } catch (err) { console.error("Error loading applicants:", err) }
 
       try {
-        const hireSnap = await getDocs(collection(db, "hires"))
-        setHiredStudents(hireSnap.docs.map(d => ({ id: d.id, ...d.data() })))
+        if (isAdminUser) {
+          setHiredStudents(toList(await getDocs(collection(db, "hires"))))
+        } else {
+          const [mine, forMe] = await Promise.all([
+            getDocs(query(collection(db, "hires"), where("studentUid", "==", user.uid))),
+            getDocs(query(collection(db, "hires"), where("employerUid", "==", user.uid)))
+          ])
+          setHiredStudents(mergeById(toList(mine), toList(forMe)))
+        }
       } catch (err) { console.error("Error loading hires:", err) }
 
       try {
-        const empSnap = await getDocs(collection(db, "employers"))
-        setEmployers(empSnap.docs.map(d => ({ id: d.id, ...d.data() })))
-      } catch (err) { console.error("Error loading employers:", err) }
+        if (isAdminUser) {
+          setReports(toList(await getDocs(collection(db, "reports"))))
+        }
+      } catch (err) { console.error("Error loading reports:", err) }
+      finally { setJobsLoading(false) }
     }
+    setJobsLoading(true)
     loadAll()
   }, [user])
 
   const handleStudentSignup = async () => {
+    if (!acceptedTerms) {
+      setError("Please accept the Terms of Service and Privacy Policy to continue.")
+      return
+    }
     setLoading(true)
     setError("")
     try {
       const userCredential = await createUserWithEmailAndPassword(auth, studentForm.email, studentForm.password)
+      await setDoc(doc(db, "users", userCredential.user.uid), {
+        role: "student",
+        email: studentForm.email,
+        createdAt: new Date()
+      })
       await addDoc(collection(db, "students"), {
         uid: userCredential.user.uid,
         fullName: studentForm.fullName,
         university: studentForm.university,
         studentNumber: studentForm.studentNumber,
         email: studentForm.email,
+        acceptedTermsAt: new Date(),
         createdAt: new Date()
       })
       setUser(userCredential.user)
@@ -91,10 +167,19 @@ export default function App() {
   }
 
   const handleEmployerSignup = async () => {
+    if (!acceptedTerms) {
+      setError("Please accept the Terms of Service and Privacy Policy to continue.")
+      return
+    }
     setLoading(true)
     setError("")
     try {
       const userCredential = await createUserWithEmailAndPassword(auth, employerForm.email, employerForm.password)
+      await setDoc(doc(db, "users", userCredential.user.uid), {
+        role: "employer",
+        email: employerForm.email,
+        createdAt: new Date()
+      })
       await addDoc(collection(db, "employers"), {
         uid: userCredential.user.uid,
         businessName: employerForm.businessName,
@@ -107,6 +192,7 @@ export default function App() {
         verified: false,
         verificationStatus: "pending",
         verificationReason: "",
+        acceptedTermsAt: new Date(),
         createdAt: new Date()
       })
       const employerSnapshot = await getDocs(collection(db, "employers"))
@@ -123,19 +209,24 @@ export default function App() {
     setLoading(false)
   }
 
-   const handleSignIn = async () => {
+  const handleSignIn = async () => {
     setLoading(true)
     setError("")
     try {
-      const userCredential = await signInWithEmailAndPassword(auth, signInForm.email.trim(), signInForm.password)
-      setUser(userCredential.user)
-      const isAdmin = userCredential.user.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()
-      if (isAdmin) {
+      const cred = await signInWithEmailAndPassword(auth, signInForm.email.trim(), signInForm.password)
+      setUser(cred.user)
+      if (cred.user.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()) {
         setPage("adminDashboard")
-      } else if (signInForm.role === "student") {
-        setPage("studentDashboard")
       } else {
-        setPage("employerDashboard")
+        const snap = await getDoc(doc(db, "users", cred.user.uid))
+        const role = snap.exists() ? snap.data().role : null
+        if (role === "student") setPage("studentDashboard")
+        else if (role === "employer") setPage("employerDashboard")
+        else {
+          await signOut(auth)
+          setUser(null)
+          setError("We couldn't find a role for this account. Please contact support.")
+        }
       }
     } catch (err) {
       setError(err.message)
@@ -146,6 +237,9 @@ export default function App() {
   const handleSignOut = async () => {
     await signOut(auth)
     setUser(null)
+    setSavedProfile(null)
+    setEditingProfile(false)
+    setProfileForm({ fullName: "", nationality: "", university: "", studentNumber: "", course: "", yearOfStudy: "", skills: "", availability: "", bio: "" })
     setPage("home")
   }
 
@@ -193,7 +287,26 @@ export default function App() {
     setSelectedJob(job)
     setPage("applyJob")
   }
+    const calcAge = (dob) => {
+    const birth = new Date(dob)
+    if (!dob || isNaN(birth)) return null
+    const today = new Date()
+    let age = today.getFullYear() - birth.getFullYear()
+    const m = today.getMonth() - birth.getMonth()
+    if (m < 0 || (m === 0 && today.getDate() < birth.getDate())) age--
+    return age
+  }
+
     const handleSubmitApplication = async () => {
+    const age = calcAge(applyForm.dateOfBirth)
+    if (age === null) {
+      alert("Please enter your date of birth.")
+      return
+    }
+    if (age < 18) {
+      alert("You must be 18 or older to apply through UniHire.")
+      return
+    }
     setLoading(true)
     try {
             await addDoc(collection(db, "applications"), {
@@ -202,16 +315,18 @@ export default function App() {
         jobLocation: selectedJob.location,
         studentUid: user.uid,
         studentEmail: user.email,
+        employerUid: selectedJob.employerUid,
         experience: applyForm.experience,
         skills: applyForm.skills,
         availability: applyForm.availability,
         course: applyForm.course,
         coverNote: applyForm.coverNote,
         whatsapp: applyForm.whatsapp,
+        ageAtApplication: age,
         appliedAt: new Date(),
         status: "pending"
       })
-      setApplyForm({ experience: "", skills: "", availability: "", course: "", coverNote: "", whatsapp: "" })
+      setApplyForm({ experience: "", skills: "", availability: "", course: "", coverNote: "", whatsapp: "", dateOfBirth: "" })
       setPage("studentDashboard")
       alert("Application submitted successfully!")
     } catch (err) {
@@ -220,39 +335,35 @@ export default function App() {
     setLoading(false)
   }
 
-    const handleSaveProfile = async () => {
+  const handleSaveProfile = async () => {
     setLoading(true)
     try {
-      await addDoc(collection(db, "profiles"), {
+      await setDoc(doc(db, "profiles", user.uid), {
+        ...profileForm,
         uid: user.uid,
         email: user.email,
-        fullName: profileForm.fullName,
-        dateOfBirth: profileForm.dateOfBirth,
-        nationality: profileForm.nationality,
-        university: profileForm.university,
-        studentNumber: profileForm.studentNumber,
-        course: profileForm.course,
-        yearOfStudy: profileForm.yearOfStudy,
-        skills: profileForm.skills,
-        availability: profileForm.availability,
-        bio: profileForm.bio,
         updatedAt: new Date()
       })
       setSavedProfile(profileForm)
       setEditingProfile(false)
       alert("Profile saved successfully!")
-      setPage("studentDashboard")
+      setPage("studentProfile")
     } catch (err) {
       console.error("Error saving profile:", err)
+      alert("Could not save your profile. Please try again.")
     }
     setLoading(false)
   }
 
   const handleHireStudent = async (app) => {
+    const confirmed = window.confirm(
+      "Before hiring: please verify this student's ID in person before they start work, to confirm their identity and that they are 18 or older. UniHire does not verify ID documents.\n\nContinue?"
+    )
+    if (!confirmed) return
     const contractEnd = prompt("Enter contract end date (e.g. 2026-11-30):")
     if (!contractEnd) return
     try {
-      const hireData = {
+      await addDoc(collection(db, "hires"), {
         jobId: app.jobId,
         jobTitle: app.jobTitle,
         studentUid: app.studentUid,
@@ -267,9 +378,10 @@ export default function App() {
         contractEnd: new Date(contractEnd),
         status: "active",
         hiredAt: new Date()
-      }
-      const hireRef = await addDoc(collection(db, "hires"), hireData)
-      setHiredStudents(prev => [...prev, { id: hireRef.id, ...hireData }])
+      })
+      await updateDoc(doc(db, "jobs", app.jobId), { hiredCount: increment(1) })
+      setRealJobs(prev => prev.map(j => j.id === app.jobId ? { ...j, hiredCount: (j.hiredCount || 0) + 1 } : j))
+      setHiredStudents(prev => [...prev, { id: Date.now().toString(), jobId: app.jobId, studentUid: app.studentUid, studentEmail: app.studentEmail, employerUid: user.uid, contractEnd: new Date(contractEnd) }])
       alert(`${app.studentEmail} has been hired successfully!`)
     } catch (err) {
       console.error("Error hiring student:", err)
@@ -349,6 +461,62 @@ export default function App() {
     }
   }
 
+  const handleReportJob = (job) => {
+    setReportingJob(job)
+    setReportForm({ reason: "", details: "" })
+    setError("")
+    setPage("reportJob")
+  }
+
+  const handleSubmitReport = async () => {
+    if (!reportForm.reason) {
+      setError("Please choose a reason.")
+      return
+    }
+    if (!user || !reportingJob) {
+      setError("Please sign in again and select a job to report.")
+      return
+    }
+    setLoading(true)
+    setError("")
+    try {
+      await addDoc(collection(db, "reports"), {
+        jobId: reportingJob.id,
+        jobTitle: reportingJob.title,
+        employerUid: reportingJob.employerUid,
+        reporterUid: user.uid,
+        reason: reportForm.reason,
+        details: reportForm.details.trim(),
+        status: "open",
+        createdAt: new Date()
+      })
+      alert("Thank you. Your report has been sent to UniHire for review.")
+      setPage("studentDashboard")
+    } catch (err) {
+      console.error("Error sending report:", err)
+      setError("Could not send your report. Please try again.")
+    }
+    setLoading(false)
+  }
+
+  const handleResolveReport = async (report, removeJob) => {
+    try {
+      if (removeJob) {
+        if (!window.confirm("Remove this job from UniHire?")) return
+        await deleteDoc(doc(db, "jobs", report.jobId))
+        setRealJobs(current => current.filter(j => j.id !== report.jobId))
+      }
+      await updateDoc(doc(db, "reports", report.id), {
+        status: removeJob ? "actioned" : "dismissed",
+        resolvedAt: new Date()
+      })
+      setReports(current => current.map(r => r.id === report.id ? { ...r, status: removeJob ? "actioned" : "dismissed" } : r))
+    } catch (err) {
+      console.error("Error resolving report:", err)
+      setError("Could not update this report.")
+    }
+  }
+
   const getEmployerForJob = (job) => employers.find(employer => employer.uid === job.employerUid)
 
   const isEmployerVerified = (job) => getEmployerForJob(job)?.verificationStatus === "verified"
@@ -387,9 +555,7 @@ export default function App() {
     return isOwner && matchesSearch && matchesLocation && matchesShift
   })
 
-  const getHireCount = (jobId) => {
-    return hiredStudents.filter(h => h.jobId === jobId).length
-  }
+  const getHireCount = (jobId) => realJobs.find(j => j.id === jobId)?.hiredCount || 0
 
   const isJobFilled = (job) => {
     const hireCount = getHireCount(job.id)
@@ -409,21 +575,21 @@ export default function App() {
    // Student Dashboard
   if (page === "studentDashboard") {
     return (
-      <div className="min-h-screen font-sans bg-gray-100">
-        <nav className="flex justify-between items-center px-8 py-3 bg-white border-b border-gray-200 shadow-sm">
-          <span className="text-lg font-semibold text-green-600 cursor-pointer" onClick={() => setPage("home")}>UniHire</span>
+      <div className="min-h-screen font-sans bg-gray-50">
+        <nav className="sticky top-0 z-10 flex justify-between items-center px-4 sm:px-8 py-3 bg-white border-b border-gray-200 shadow-sm">
+          <span className="text-xl font-extrabold tracking-tight text-green-600 cursor-pointer" onClick={() => setPage("home")}>Uni<span className="text-gray-900">Hire</span></span>
           <div className="flex gap-4 items-center">
             <span className="text-sm text-gray-500 cursor-pointer hover:text-green-600" onClick={() => setPage("studentProfile")}>My Profile</span>
             <span className="text-sm text-gray-500 cursor-pointer hover:text-green-600" onClick={handleSignOut}>Sign out</span>
           </div>
         </nav>
 
-        <div className="px-8 pt-6 pb-3">
+        <div className="px-4 sm:px-8 pt-6 pb-3">
           <h2 className="text-xl font-bold text-gray-800 mb-1">Welcome back 👋</h2>
           <p className="text-gray-500 text-sm">Here are the latest flexible jobs available for you</p>
         </div>
 
-        <div className="px-8 pb-4 flex gap-3 flex-wrap items-center">
+        <div className="px-4 sm:px-8 pb-4 flex gap-4 flex-wrap items-center">
           <input
             type="text"
             placeholder="Search jobs..."
@@ -469,17 +635,19 @@ export default function App() {
         </div>
 
         {view === "grid" && (
-          <div className="px-8 pb-12">
-            {filteredJobs.length === 0 ? (
+          <div className="px-4 sm:px-8 pb-12">
+            {jobsLoading ? (
+              <div className="flex items-center justify-center py-24 text-gray-500 text-sm">Loading jobs...</div>
+            ) : filteredJobs.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-24 text-center">
                 <div className="text-5xl mb-4">🔍</div>
                 <h3 className="text-gray-700 font-semibold text-lg mb-2">No jobs found</h3>
                 <p className="text-gray-400 text-sm">Try adjusting your search or filters</p>
               </div>
             ) : (
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
                 {filteredJobs.map((job) => (
-                  <div key={job.id} className="bg-white rounded-lg p-4 border border-gray-200 hover:border-green-400 hover:shadow-sm transition">
+                  <div key={job.id} className="bg-white rounded-2xl p-5 border border-gray-100 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-200">
                     <div className="flex items-center justify-between mb-1">
                       <h3 className="text-gray-900 font-semibold text-sm">{job.title}</h3>
                       {isJobFilled(job) && (
@@ -490,8 +658,11 @@ export default function App() {
                       <p className="text-gray-600 text-xs">{getEmployerForJob(job)?.businessName || "Employer"}</p>
                       {renderVerifiedBadge(job)}
                     </div>
-                    <p className="text-gray-500 text-xs mb-1">📍 {job.location}</p>
-                    <p className="text-gray-500 text-xs mb-2">🕐 {job.shiftHours}</p>
+                    <div className="flex flex-wrap gap-2 mb-4">
+                      <span className="bg-gray-100 text-gray-600 text-xs px-2.5 py-1 rounded-full">📍 {job.location}</span>
+                      <span className="bg-gray-100 text-gray-600 text-xs px-2.5 py-1 rounded-full">🕐 {job.shiftHours}</span>
+                      {job.shiftType && <span className="bg-green-50 text-green-700 text-xs px-2.5 py-1 rounded-full">{job.shiftType}</span>}
+                    </div>
                     <div className="flex items-center gap-1 mb-3">
                       <span className="text-yellow-400 text-xs">{renderStars(job.rating)}</span>
                       <span className="text-gray-500 text-xs">{job.rating} ({job.reviews} reviews)</span>
@@ -501,8 +672,9 @@ export default function App() {
                         Position Filled
                       </button>
                     ) : (
-                      <button onClick={() => handleApply(job.id)} className="w-full bg-green-600 text-white py-1.5 rounded-lg text-xs font-medium hover:bg-green-700 transition">Apply Now</button>
+                      <button onClick={() => handleApply(job.id)} className="w-full bg-green-600 text-white rounded-xl py-2.5 font-semibold active:scale-95 transition text-xs hover:bg-green-700">Apply Now</button>
                     )}
+                    <button onClick={() => handleReportJob(job)} className="w-full mt-2 text-xs text-gray-400 hover:text-red-500 transition">🚩 Report this job</button>
                   </div>
                 ))}
               </div>
@@ -511,8 +683,10 @@ export default function App() {
         )}
 
         {view === "list" && (
-          <div className="px-8 pb-12">
-            {filteredJobs.length === 0 ? (
+          <div className="px-4 sm:px-8 pb-12">
+            {jobsLoading ? (
+              <div className="flex items-center justify-center py-24 text-gray-500 text-sm">Loading jobs...</div>
+            ) : filteredJobs.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-24 text-center">
                 <div className="text-5xl mb-4">🔍</div>
                 <h3 className="text-gray-700 font-semibold text-lg mb-2">No jobs found</h3>
@@ -534,13 +708,16 @@ export default function App() {
                         <span className="text-gray-400 text-xs">{job.rating} ({job.reviews} reviews)</span>
                       </div>
                     </div>
-                    {isJobFilled(job) ? (
-                      <button disabled className="bg-gray-300 text-gray-500 px-4 py-1.5 rounded-lg text-xs font-medium cursor-not-allowed ml-4 whitespace-nowrap">
-                        Position Filled
-                      </button>
-                    ) : (
-                      <button onClick={() => handleApply(job.id)} className="bg-green-600 text-white px-4 py-1.5 rounded-lg text-xs font-medium hover:bg-green-700 transition ml-4 whitespace-nowrap">Apply Now</button>
-                    )}
+                    <div className="flex flex-col items-end ml-4">
+                      {isJobFilled(job) ? (
+                        <button disabled className="bg-gray-300 text-gray-500 px-4 py-1.5 rounded-lg text-xs font-medium cursor-not-allowed whitespace-nowrap">
+                          Position Filled
+                        </button>
+                      ) : (
+                        <button onClick={() => handleApply(job.id)} className="bg-green-600 text-white px-4 rounded-xl py-2.5 font-semibold active:scale-95 transition text-xs hover:bg-green-700 whitespace-nowrap">Apply Now</button>
+                      )}
+                      <button onClick={() => handleReportJob(job)} className="mt-1 text-xs text-gray-400 hover:text-red-500">🚩 Report</button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -558,8 +735,8 @@ export default function App() {
 
     return (
       <div className="min-h-screen font-sans bg-gray-50">
-        <nav className="flex justify-between items-center px-8 py-3 bg-white border-b border-gray-200 shadow-sm">
-          <span className="text-lg font-semibold text-blue-600 cursor-pointer" onClick={() => setPage("home")}>UniHire</span>
+        <nav className="sticky top-0 z-10 flex justify-between items-center px-4 sm:px-8 py-3 bg-white border-b border-gray-200 shadow-sm">
+          <span className="text-xl font-extrabold tracking-tight text-green-600 cursor-pointer" onClick={() => setPage("home")}>Uni<span className="text-gray-900">Hire</span></span>
           <span className="text-sm text-gray-500 cursor-pointer hover:text-blue-600" onClick={() => setPage("employerDashboard")}>← Back to dashboard</span>
         </nav>
 
@@ -634,6 +811,10 @@ export default function App() {
                           <p className="text-gray-400 text-xs mb-0.5">Skills</p>
                           <p className="text-gray-800 text-sm font-medium">{app.skills || "Not specified"}</p>
                         </div>
+                        <div>
+                          <p className="text-gray-400 text-xs mb-0.5">Age</p>
+                          <p className="text-gray-800 text-sm font-medium">{app.ageAtApplication ? `${app.ageAtApplication} years` : "Not provided"}</p>
+                        </div>
                       </div>
 
                       {app.coverNote && (
@@ -661,6 +842,9 @@ export default function App() {
                           </button>
                         )}
                       </div>
+                      {!isHired && (
+                        <p className="text-amber-600 text-xs mt-2">Verify the student's ID in person before they start work.</p>
+                      )}
                     </div>
                   </div>
                 )
@@ -711,9 +895,9 @@ export default function App() {
   // Rate Employer Page
   if (page === "rateEmployer") {
     return (
-      <div className="min-h-screen font-sans bg-gray-100">
-        <nav className="flex justify-between items-center px-8 py-3 bg-white border-b border-gray-200 shadow-sm">
-          <span className="text-lg font-semibold text-green-600 cursor-pointer" onClick={() => setPage("home")}>UniHire</span>
+      <div className="min-h-screen font-sans bg-gray-50">
+        <nav className="sticky top-0 z-10 flex justify-between items-center px-4 sm:px-8 py-3 bg-white border-b border-gray-200 shadow-sm">
+          <span className="text-xl font-extrabold tracking-tight text-green-600 cursor-pointer" onClick={() => setPage("home")}>Uni<span className="text-gray-900">Hire</span></span>
           <span className="text-sm text-gray-500 cursor-pointer hover:text-green-600" onClick={() => setPage("studentDashboard")}>Back</span>
         </nav>
         <div className="flex justify-center px-6 py-10">
@@ -774,9 +958,9 @@ export default function App() {
   // Rate Student Page
   if (page === "rateStudent") {
     return (
-      <div className="min-h-screen font-sans bg-gray-100">
-        <nav className="flex justify-between items-center px-8 py-3 bg-white border-b border-gray-200 shadow-sm">
-          <span className="text-lg font-semibold text-blue-600 cursor-pointer" onClick={() => setPage("home")}>UniHire</span>
+      <div className="min-h-screen font-sans bg-gray-50">
+        <nav className="sticky top-0 z-10 flex justify-between items-center px-4 sm:px-8 py-3 bg-white border-b border-gray-200 shadow-sm">
+          <span className="text-xl font-extrabold tracking-tight text-green-600 cursor-pointer" onClick={() => setPage("home")}>Uni<span className="text-gray-900">Hire</span></span>
           <span className="text-sm text-gray-500 cursor-pointer hover:text-blue-600" onClick={() => setPage("employerDashboard")}>Back</span>
         </nav>
         <div className="flex justify-center px-6 py-10">
@@ -841,9 +1025,9 @@ export default function App() {
   // Post a Job
   if (page === "postJob") {
     return (
-      <div className="min-h-screen font-sans bg-gray-100">
-        <nav className="flex justify-between items-center px-8 py-3 bg-white border-b border-gray-200 shadow-sm">
-          <span className="text-lg font-semibold text-blue-600 cursor-pointer" onClick={() => setPage("home")}>UniHire</span>
+      <div className="min-h-screen font-sans bg-gray-50">
+        <nav className="sticky top-0 z-10 flex justify-between items-center px-4 sm:px-8 py-3 bg-white border-b border-gray-200 shadow-sm">
+          <span className="text-xl font-extrabold tracking-tight text-green-600 cursor-pointer" onClick={() => setPage("home")}>Uni<span className="text-gray-900">Hire</span></span>
           <span className="text-sm text-gray-500 cursor-pointer hover:text-blue-600" onClick={() => setPage("employerDashboard")}>Back to dashboard</span>
         </nav>
         <div className="flex justify-center px-6 py-10">
@@ -905,13 +1089,13 @@ export default function App() {
    // Employer Dashboard
   if (page === "employerDashboard") {
     return (
-      <div className="min-h-screen font-sans bg-gray-100">
-        <nav className="flex justify-between items-center px-8 py-3 bg-white border-b border-gray-200 shadow-sm">
-          <span className="text-lg font-semibold text-blue-600 cursor-pointer" onClick={() => setPage("home")}>UniHire</span>
+      <div className="min-h-screen font-sans bg-gray-50">
+        <nav className="sticky top-0 z-10 flex justify-between items-center px-4 sm:px-8 py-3 bg-white border-b border-gray-200 shadow-sm">
+          <span className="text-xl font-extrabold tracking-tight text-green-600 cursor-pointer" onClick={() => setPage("home")}>Uni<span className="text-gray-900">Hire</span></span>
           <span className="text-sm text-gray-500 cursor-pointer hover:text-blue-600" onClick={handleSignOut}>Sign out</span>
         </nav>
 
-        <div className="px-8 pt-6 pb-3 flex justify-between items-center">
+        <div className="px-4 sm:px-8 pt-6 pb-3 flex justify-between items-center">
           <div>
             <h2 className="text-xl font-bold text-gray-800 mb-1">Employer Dashboard 🏢</h2>
             <p className="text-gray-500 text-sm">Manage your job listings and applicants</p>
@@ -922,7 +1106,7 @@ export default function App() {
           </div>
         </div>
 
-        <div className="px-8 pb-4 flex gap-3 flex-wrap items-center">
+        <div className="px-4 sm:px-8 pb-4 flex gap-4 flex-wrap items-center">
           <input
             type="text"
             placeholder="Search listings..."
@@ -963,7 +1147,7 @@ export default function App() {
           </div>
         </div>
 
-        <div className="px-8 pb-12">
+        <div className="px-4 sm:px-8 pb-12">
           {filteredEmployerJobs.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-24 text-center">
               <div className="text-5xl mb-4">📋</div>
@@ -980,7 +1164,7 @@ export default function App() {
           ) : (
             <>
               {view === "grid" && (
-                <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
                   {filteredEmployerJobs.map((job) => (
                     <div key={job.id} className="bg-white rounded-lg p-4 border border-gray-200 hover:border-blue-400 hover:shadow-sm transition">
                       <h3 className="text-gray-900 font-semibold text-sm mb-1">{job.title}</h3>
@@ -1030,7 +1214,7 @@ export default function App() {
       <div className="min-h-screen font-sans" style={{backgroundImage: "url('/student.jpeg')", backgroundSize: "cover", backgroundPosition: "center", backgroundAttachment: "fixed"}}>
         <div style={{backgroundColor: "rgba(0,0,0,0.7)", minHeight: "100vh"}}>
           <nav className="flex justify-between items-center px-8 py-4 bg-transparent border-b border-gray-600">
-            <span className="text-xl font-medium text-green-400 cursor-pointer" onClick={() => setPage("home")}>UniHire</span>
+            <span className="text-xl font-extrabold tracking-tight text-green-400 cursor-pointer" onClick={() => setPage("home")}>Uni<span className="text-white">Hire</span></span>
             <span className="text-sm text-white cursor-pointer hover:text-green-400" onClick={() => setPage("home")}>Back to home</span>
           </nav>
           <div className="flex justify-center items-center px-6 py-12">
@@ -1086,6 +1270,15 @@ export default function App() {
                 <label className="text-white text-sm mb-1 block">Password</label>
                 <input type="password" placeholder="Create a password" value={employerForm.password} onChange={(e) => setEmployerForm({...employerForm, password: e.target.value})} className="w-full px-4 py-2 rounded-lg text-gray-900 placeholder-gray-500 border border-gray-300 focus:outline-none focus:border-blue-400" />
               </div>
+              <label className="flex items-start gap-2 text-xs text-gray-300 mb-4 cursor-pointer">
+                <input type="checkbox" checked={acceptedTerms} onChange={(e) => setAcceptedTerms(e.target.checked)} className="mt-0.5" />
+                <span>
+                  I am 18 or older and agree to the{" "}
+                  <span className="text-green-400 underline" onClick={(e) => { e.preventDefault(); setLegalFrom("employerSignup"); setPage("terms") }}>Terms of Service</span>
+                  {" "}and{" "}
+                  <span className="text-green-400 underline" onClick={(e) => { e.preventDefault(); setLegalFrom("employerSignup"); setPage("privacy") }}>Privacy Policy</span>.
+                </span>
+              </label>
               <button onClick={handleEmployerSignup} disabled={loading} className="w-full bg-blue-600 text-white py-2 rounded-lg font-medium hover:bg-blue-700 transition disabled:opacity-50">
                 {loading ? "Creating account..." : "Create employer account"}
               </button>
@@ -1106,7 +1299,7 @@ export default function App() {
       <div className="min-h-screen font-sans" style={{backgroundImage: "url('/student.jpeg')", backgroundSize: "cover", backgroundPosition: "center", backgroundAttachment: "fixed"}}>
         <div style={{backgroundColor: "rgba(0,0,0,0.7)", minHeight: "100vh"}}>
           <nav className="flex justify-between items-center px-8 py-4 bg-transparent border-b border-gray-600">
-            <span className="text-xl font-medium text-green-400 cursor-pointer" onClick={() => setPage("home")}>UniHire</span>
+            <span className="text-xl font-extrabold tracking-tight text-green-400 cursor-pointer" onClick={() => setPage("home")}>Uni<span className="text-white">Hire</span></span>
             <span className="text-sm text-white cursor-pointer hover:text-green-400" onClick={() => setPage("home")}>Back to home</span>
           </nav>
           <div className="flex justify-center items-center px-6 py-12">
@@ -1138,6 +1331,15 @@ export default function App() {
                 <label className="text-white text-sm mb-1 block">Password</label>
                 <input type="password" placeholder="Create a password" value={studentForm.password} onChange={(e) => setStudentForm({...studentForm, password: e.target.value})} className="w-full px-4 py-2 rounded-lg text-gray-900 placeholder-gray-500 border border-gray-300 focus:outline-none focus:border-green-400" />
               </div>
+              <label className="flex items-start gap-2 text-xs text-gray-300 mb-4 cursor-pointer">
+                <input type="checkbox" checked={acceptedTerms} onChange={(e) => setAcceptedTerms(e.target.checked)} className="mt-0.5" />
+                <span>
+                  I am 18 or older and agree to the{" "}
+                  <span className="text-green-400 underline" onClick={(e) => { e.preventDefault(); setLegalFrom("studentSignup"); setPage("terms") }}>Terms of Service</span>
+                  {" "}and{" "}
+                  <span className="text-green-400 underline" onClick={(e) => { e.preventDefault(); setLegalFrom("studentSignup"); setPage("privacy") }}>Privacy Policy</span>.
+                </span>
+              </label>
               <button onClick={handleStudentSignup} disabled={loading} className="w-full bg-green-600 text-white py-2 rounded-lg font-medium hover:bg-green-700 transition disabled:opacity-50">
                 {loading ? "Creating account..." : "Create account"}
               </button>
@@ -1158,7 +1360,7 @@ export default function App() {
       <div className="min-h-screen font-sans" style={{backgroundImage: "url('/student.jpeg')", backgroundSize: "cover", backgroundPosition: "center", backgroundAttachment: "fixed"}}>
         <div style={{backgroundColor: "rgba(0,0,0,0.7)", minHeight: "100vh"}}>
           <nav className="flex justify-between items-center px-8 py-4 bg-transparent border-b border-gray-600">
-            <span className="text-xl font-medium text-green-400 cursor-pointer" onClick={() => setPage("home")}>UniHire</span>
+            <span className="text-xl font-extrabold tracking-tight text-green-400 cursor-pointer" onClick={() => setPage("home")}>Uni<span className="text-white">Hire</span></span>
             <span className="text-sm text-white cursor-pointer hover:text-green-400" onClick={() => setPage("home")}>Back to home</span>
           </nav>
           <div className="flex justify-center items-center px-6 py-12">
@@ -1166,13 +1368,6 @@ export default function App() {
               <h2 className="text-2xl font-bold text-white mb-2 text-center">Sign in to UniHire</h2>
               <p className="text-gray-300 text-sm text-center mb-6">Welcome back</p>
               {error && <p className="text-red-400 text-sm text-center mb-4">{error}</p>}
-              <div className="mb-4">
-                <label className="text-white text-sm mb-1 block">I am a</label>
-                <select value={signInForm.role} onChange={(e) => setSignInForm({...signInForm, role: e.target.value})} className="w-full px-4 py-2 rounded-lg text-gray-900 border border-gray-300 focus:outline-none focus:border-green-400">
-                  <option value="student">Student</option>
-                  <option value="employer">Employer</option>
-                </select>
-              </div>
               <div className="mb-4">
                 <label className="text-white text-sm mb-1 block">Email</label>
                 <input type="email" placeholder="Enter your email" value={signInForm.email} onChange={(e) => setSignInForm({...signInForm, email: e.target.value})} className="w-full px-4 py-2 rounded-lg text-gray-900 placeholder-gray-500 border border-gray-300 focus:outline-none focus:border-green-400" />
@@ -1198,9 +1393,9 @@ export default function App() {
   // Apply Job Page
   if (page === "applyJob") {
     return (
-      <div className="min-h-screen font-sans bg-gray-100">
-        <nav className="flex justify-between items-center px-8 py-3 bg-white border-b border-gray-200 shadow-sm">
-          <span className="text-lg font-semibold text-green-600 cursor-pointer" onClick={() => setPage("home")}>UniHire</span>
+      <div className="min-h-screen font-sans bg-gray-50">
+        <nav className="sticky top-0 z-10 flex justify-between items-center px-4 sm:px-8 py-3 bg-white border-b border-gray-200 shadow-sm">
+          <span className="text-xl font-extrabold tracking-tight text-green-600 cursor-pointer" onClick={() => setPage("home")}>Uni<span className="text-gray-900">Hire</span></span>
           <span className="text-sm text-gray-500 cursor-pointer hover:text-green-600" onClick={() => setPage("studentDashboard")}>Back to jobs</span>
         </nav>
 
@@ -1270,6 +1465,16 @@ export default function App() {
             </div>
             
             <div className="mb-4">
+              <label className="text-gray-700 text-sm mb-1 block font-medium">Date of Birth</label>
+              <input type="date"
+                max={new Date().toISOString().split("T")[0]}
+                value={applyForm.dateOfBirth}
+                onChange={(e) => setApplyForm({...applyForm, dateOfBirth: e.target.value})}
+                className="w-full px-4 py-2 rounded-lg text-gray-900 border border-gray-300 focus:outline-none focus:border-green-400 text-sm" />
+              <p className="text-gray-400 text-xs mt-1">You must be 18 or older. Employers see your age, not your date of birth.</p>
+            </div>
+
+            <div className="mb-4">
   <label className="text-gray-700 text-sm mb-1 block font-medium">WhatsApp Number</label>
   <input type="tel" placeholder="+267 7X XXX XXX"
     value={applyForm.whatsapp}
@@ -1298,7 +1503,7 @@ export default function App() {
               <button onClick={() => setPage("studentDashboard")} className="flex-1 bg-gray-100 text-gray-600 py-2 rounded-lg text-sm font-medium hover:bg-gray-200 transition">
                 Cancel
               </button>
-              <button onClick={handleSubmitApplication} disabled={loading} className="flex-1 bg-green-600 text-white py-2 rounded-lg text-sm font-medium hover:bg-green-700 transition disabled:opacity-50">
+              <button onClick={handleSubmitApplication} disabled={loading} className="flex-1 bg-green-600 text-white rounded-xl py-2.5 font-semibold active:scale-95 transition text-sm hover:bg-green-700 disabled:opacity-50">
                 {loading ? "Submitting..." : "Submit Application"}
               </button>
             </div>
@@ -1314,14 +1519,10 @@ export default function App() {
 
     // Show saved profile as bio
     if (savedProfile && !editingProfile) {
-      const age = savedProfile.dateOfBirth
-        ? Math.floor((new Date() - new Date(savedProfile.dateOfBirth)) / (365.25 * 24 * 60 * 60 * 1000))
-        : null
-
       return (
-        <div className="min-h-screen font-sans bg-gray-100">
-          <nav className="flex justify-between items-center px-8 py-3 bg-white border-b border-gray-200 shadow-sm">
-            <span className="text-lg font-semibold text-green-600 cursor-pointer" onClick={() => setPage("home")}>UniHire</span>
+        <div className="min-h-screen font-sans bg-gray-50">
+          <nav className="sticky top-0 z-10 flex justify-between items-center px-4 sm:px-8 py-3 bg-white border-b border-gray-200 shadow-sm">
+            <span className="text-xl font-extrabold tracking-tight text-green-600 cursor-pointer" onClick={() => setPage("home")}>Uni<span className="text-gray-900">Hire</span></span>
             <span className="text-sm text-gray-500 cursor-pointer hover:text-green-600" onClick={() => setPage("studentDashboard")}>Back to jobs</span>
           </nav>
 
@@ -1340,10 +1541,6 @@ export default function App() {
               </div>
 
               <div className="grid grid-cols-2 gap-4 mb-6">
-                <div className="bg-gray-50 rounded-lg p-3">
-                  <p className="text-gray-400 text-xs mb-1">Age</p>
-                  <p className="text-gray-900 text-sm font-medium">{age ? `${age} years old` : "Not set"}</p>
-                </div>
                 <div className="bg-gray-50 rounded-lg p-3">
                   <p className="text-gray-400 text-xs mb-1">Nationality</p>
                   <p className="text-gray-900 text-sm font-medium">{savedProfile.nationality || "Not set"}</p>
@@ -1376,9 +1573,9 @@ export default function App() {
 
     // Show edit form
     return (
-      <div className="min-h-screen font-sans bg-gray-100">
-        <nav className="flex justify-between items-center px-8 py-3 bg-white border-b border-gray-200 shadow-sm">
-          <span className="text-lg font-semibold text-green-600 cursor-pointer" onClick={() => setPage("home")}>UniHire</span>
+      <div className="min-h-screen font-sans bg-gray-50">
+        <nav className="sticky top-0 z-10 flex justify-between items-center px-4 sm:px-8 py-3 bg-white border-b border-gray-200 shadow-sm">
+          <span className="text-xl font-extrabold tracking-tight text-green-600 cursor-pointer" onClick={() => setPage("home")}>Uni<span className="text-gray-900">Hire</span></span>
           <span className="text-sm text-gray-500 cursor-pointer hover:text-green-600" onClick={() => setPage("studentDashboard")}>Back to jobs</span>
         </nav>
 
@@ -1390,11 +1587,6 @@ export default function App() {
             <div className="mb-4">
               <label className="text-gray-700 text-sm mb-1 block font-medium">Full Name</label>
               <input type="text" placeholder="Enter your full name" value={profileForm.fullName} onChange={(e) => setProfileForm({...profileForm, fullName: e.target.value})} className="w-full px-4 py-2 rounded-lg text-gray-900 placeholder-gray-400 border border-gray-300 focus:outline-none focus:border-green-400 text-sm" />
-            </div>
-
-            <div className="mb-4">
-              <label className="text-gray-700 text-sm mb-1 block font-medium">Date of Birth</label>
-              <input type="date" value={profileForm.dateOfBirth} onChange={(e) => setProfileForm({...profileForm, dateOfBirth: e.target.value})} className="w-full px-4 py-2 rounded-lg text-gray-900 border border-gray-300 focus:outline-none focus:border-green-400 text-sm" />
             </div>
 
             <div className="mb-4">
@@ -1482,19 +1674,19 @@ export default function App() {
     const approvedJobs = realJobs.filter(job => job.status === "approved")
 
     return (
-      <div className="min-h-screen font-sans bg-gray-100">
-        <nav className="flex justify-between items-center px-8 py-3 bg-white border-b border-gray-200 shadow-sm">
-          <span className="text-lg font-semibold text-purple-600">UniHire Admin</span>
+      <div className="min-h-screen font-sans bg-gray-50">
+        <nav className="sticky top-0 z-10 flex justify-between items-center px-4 sm:px-8 py-3 bg-white border-b border-gray-200 shadow-sm">
+          <span className="text-xl font-extrabold tracking-tight text-green-600">Uni<span className="text-gray-900">Hire</span> <span className="text-purple-600">Admin</span></span>
           <span className="text-sm text-gray-500 cursor-pointer hover:text-purple-600" onClick={handleSignOut}>Sign out</span>
         </nav>
 
-        <div className="px-8 pt-6 pb-3">
+        <div className="px-4 sm:px-8 pt-6 pb-3">
           <h2 className="text-xl font-bold text-gray-800 mb-1">Admin Dashboard 🛡️</h2>
           <p className="text-gray-500 text-sm">Verify companies and approve job listings before they go live</p>
           {error && <p className="text-red-600 text-sm mt-3">{error}</p>}
         </div>
 
-        <div className="px-8 pb-6 flex gap-4">
+        <div className="px-4 sm:px-8 pb-6 flex gap-4">
           <div className="bg-white rounded-xl px-6 py-4 border border-gray-200 flex-1 text-center">
             <p className="text-2xl font-bold text-yellow-500">{pendingJobs.length}</p>
             <p className="text-gray-400 text-xs mt-1">Pending Review</p>
@@ -1509,7 +1701,26 @@ export default function App() {
           </div>
         </div>
 
-        <div className="px-8 pb-12">
+        <div className="px-4 sm:px-8 pb-12">
+          <h3 className="text-gray-700 font-semibold text-sm mb-3 uppercase tracking-wide">
+            Reports ({reports.filter(r => r.status === "open").length} open)
+          </h3>
+          <div className="flex flex-col gap-3 mb-8">
+            {reports.filter(r => r.status === "open").length === 0 ? (
+              <div className="bg-white rounded-xl p-6 border border-gray-200 text-center text-gray-500 text-sm">No open reports</div>
+            ) : reports.filter(r => r.status === "open").map(report => (
+              <div key={report.id} className="bg-white rounded-xl border border-red-200 p-5">
+                <p className="text-gray-900 font-semibold text-sm">{report.jobTitle}</p>
+                <p className="text-red-600 text-xs font-medium mb-2">{report.reason}</p>
+                {report.details && <p className="text-gray-600 text-sm mb-3">{report.details}</p>}
+                <p className="text-gray-400 text-xs mb-3">Employer UID: {report.employerUid}</p>
+                <div className="flex gap-2">
+                  <button onClick={() => handleResolveReport(report, true)} className="flex-1 bg-red-600 text-white py-2 rounded-lg text-xs font-semibold hover:bg-red-700">Remove job</button>
+                  <button onClick={() => handleResolveReport(report, false)} className="flex-1 bg-gray-100 text-gray-700 py-2 rounded-lg text-xs font-semibold hover:bg-gray-200">Dismiss</button>
+                </div>
+              </div>
+            ))}
+          </div>
           <h3 className="text-gray-700 font-semibold text-sm mb-3 uppercase tracking-wide">Company Verification</h3>
           <p className="text-gray-500 text-sm mb-4">Review company details and supporting evidence before marking a business as verified.</p>
           {(() => {
@@ -1660,18 +1871,112 @@ export default function App() {
     )
   }
 
+  // Report Job Page
+  if (page === "reportJob") {
+    return (
+      <div className="min-h-screen font-sans bg-gray-50">
+        <nav className="sticky top-0 z-10 flex justify-between items-center px-4 sm:px-8 py-3 bg-white border-b border-gray-200 shadow-sm">
+          <span className="text-xl font-extrabold tracking-tight text-green-600 cursor-pointer" onClick={() => setPage("home")}>Uni<span className="text-gray-900">Hire</span></span>
+          <span className="text-sm text-gray-500 cursor-pointer hover:text-green-600" onClick={() => setPage("studentDashboard")}>Back to jobs</span>
+        </nav>
+        <div className="flex justify-center px-6 py-10">
+          <div className="w-full max-w-md bg-white rounded-xl p-8 border border-gray-200 shadow-sm">
+            <h2 className="text-xl font-bold text-gray-800 mb-1">Report this job</h2>
+            <p className="text-gray-500 text-sm mb-2">{reportingJob?.title} · {getEmployerForJob(reportingJob || {})?.businessName || "Employer"}</p>
+            <p className="text-gray-400 text-xs mb-6">If you are in immediate danger, contact the Botswana Police Service on 999 first.</p>
+            {error && <p className="text-red-500 text-sm mb-4">{error}</p>}
+            <div className="mb-4">
+              <label className="text-gray-700 text-sm mb-1 block font-medium">Reason</label>
+              <select value={reportForm.reason} onChange={(e) => setReportForm({...reportForm, reason: e.target.value})} className="w-full px-4 py-2 rounded-lg text-gray-900 border border-gray-300 text-sm">
+                <option value="">Select a reason</option>
+                <option value="Asked me to pay money">Asked me to pay money</option>
+                <option value="Asked for ID or bank details">Asked for ID or bank details</option>
+                <option value="Fake or misleading job">Fake or misleading job</option>
+                <option value="Unsafe or suspicious">Unsafe or suspicious</option>
+                <option value="Did not pay me">Did not pay me</option>
+                <option value="Harassment or discrimination">Harassment or discrimination</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+            <div className="mb-6">
+              <label className="text-gray-700 text-sm mb-1 block font-medium">What happened?</label>
+              <textarea rows={4} value={reportForm.details} onChange={(e) => setReportForm({...reportForm, details: e.target.value})} placeholder="Give as much detail as you can..." className="w-full px-4 py-2 rounded-lg text-gray-900 placeholder-gray-400 border border-gray-300 text-sm resize-none" />
+            </div>
+            <div className="flex gap-3">
+              <button onClick={() => setPage("studentDashboard")} className="flex-1 bg-gray-100 text-gray-600 py-2 rounded-lg text-sm font-medium hover:bg-gray-200">Cancel</button>
+              <button onClick={handleSubmitReport} disabled={loading} className="flex-1 bg-red-600 text-white py-2 rounded-lg text-sm font-medium hover:bg-red-700 disabled:opacity-50">{loading ? "Sending..." : "Send report"}</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  // Terms and Privacy pages
+  if (page === "terms" || page === "privacy") {
+    const terms = [
+      ["1. About UniHire", "UniHire is a platform that connects university students in Botswana with employers offering part-time and flexible work. UniHire is not an employer, recruiter or payment provider. Any work arrangement is solely between the student and the employer."],
+      ["2. Who can use UniHire", "You must be 18 or older and either a current university student (students) or a business operating in Botswana (employers). You must give accurate information and keep your password private."],
+      ["3. Employers", "Employers must provide accurate business details, including their registration number and address. UniHire may review, approve, reject or remove any job listing or employer at its discretion. Verification means UniHire checked certain details. It is not a guarantee of the employer's conduct. Employers must follow Botswana employment law, including minimum wage, working hours and rules on employing young people. Employers must never ask students for money, identity documents or bank details as a condition of work."],
+      ["4. Students", "Students are responsible for the information in their profile and applications. Meet employers in public places first, tell someone where you are going, and never pay to get a job."],
+      ["5. Prohibited conduct", "No fake or misleading listings, trafficking or exploitation, discrimination, harassment, scams, or misuse of other users' information. Accounts that break these rules may be suspended or removed, and serious cases may be reported to the authorities."],
+      ["6. Pay and contracts", "Pay, hours and conditions are agreed directly between student and employer. UniHire does not process payments or guarantee that any job will be offered, paid or completed."],
+      ["7. Reports", "You can report listings or users you believe are unsafe or fraudulent. Contact [YOUR SUPPORT EMAIL]."],
+      ["8. Liability", "UniHire is provided as is. To the extent allowed by law, UniHire is not liable for losses arising from dealings between users."],
+      ["9. Changes and contact", "We may update these terms and will post the new version here. Questions: [YOUR SUPPORT EMAIL]."]
+    ]
+    const privacy = [
+      ["1. Who we are", "UniHire, operated by [YOUR FULL NAME / BUSINESS NAME], [ADDRESS], Botswana. Contact: [YOUR SUPPORT EMAIL]."],
+      ["2. What we collect", "Students: name, university, student number, email, and the details you choose to add (nationality, course, year of study, skills, availability, bio, WhatsApp number). When you apply for a job we ask for your date of birth to confirm you are 18 or older, and we store your age at the time of application, not your date of birth. Employers: business name and type, location, email, phone, registration number and address. Both: the jobs, applications and hiring records you create on UniHire."],
+      ["3. What we do not collect", "We do not ask for national ID (Omang) or passport numbers, bank details or card details. Please never put these in your profile, applications or cover notes."],
+      ["4. Why we use it", "To run your account, show your applications to employers, let employers decide whom to hire, review and verify employers, keep the platform safe, and contact you about your account."],
+      ["5. Who can see it", "When a student applies to a job, that job's employer can see the application, including the student's email, WhatsApp number, age, course, skills and cover note. Other employers and students cannot. Students can see an employer's business name and verification status. UniHire's administrator can see all data in order to review listings and handle reports. We do not sell personal data."],
+      ["6. Storage and security", "Data is stored with Google Firebase, with the database located in Johannesburg, South Africa. Access is restricted by account. No system is completely secure, so keep your password private."],
+      ["7. How long we keep it", "We keep your data while your account is active. You can ask us to delete your account and personal data. We may keep limited records where needed for safety, disputes or legal reasons."],
+      ["8. Your rights", "You can ask to see, correct or delete your personal data, and to withdraw consent, by contacting [YOUR SUPPORT EMAIL]. You may also complain to the relevant data protection authority in Botswana."],
+      ["9. Changes", "We will post any changes to this policy on this page."]
+    ]
+    const isTerms = page === "terms"
+    const sections = isTerms ? terms : privacy
+    return (
+      <div className="min-h-screen font-sans bg-gray-50">
+        <nav className="sticky top-0 z-10 flex justify-between items-center px-4 sm:px-8 py-3 bg-white border-b border-gray-200 shadow-sm">
+          <span className="text-xl font-extrabold tracking-tight text-green-600 cursor-pointer" onClick={() => setPage("home")}>Uni<span className="text-gray-900">Hire</span></span>
+          <span className="text-sm text-gray-500 cursor-pointer hover:text-green-600" onClick={() => setPage(legalFrom)}>← Back</span>
+        </nav>
+        <div className="max-w-2xl mx-auto px-6 py-10">
+          <div className="bg-white rounded-xl border border-gray-200 p-8">
+            <h1 className="text-2xl font-bold text-gray-900 mb-1">{isTerms ? "Terms of Service" : "Privacy Policy"}</h1>
+            <p className="text-gray-400 text-xs mb-6">Last updated: [DATE]</p>
+            {sections.map(([heading, body]) => (
+              <div key={heading} className="mb-5">
+                <h2 className="text-gray-800 font-semibold text-sm mb-1">{heading}</h2>
+                <p className="text-gray-600 text-sm leading-relaxed">{body}</p>
+              </div>
+            ))}
+            <p className="text-sm text-gray-500 mt-6">
+              {isTerms
+                ? <span className="text-green-600 cursor-pointer hover:underline" onClick={() => setPage("privacy")}>Read the Privacy Policy →</span>
+                : <span className="text-green-600 cursor-pointer hover:underline" onClick={() => setPage("terms")}>Read the Terms of Service →</span>}
+            </p>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
   // Home Page
   return (
     <div className="min-h-screen font-sans" style={{backgroundImage: "url('/student.jpeg')", backgroundSize: "cover", backgroundPosition: "center", backgroundAttachment: "fixed"}}>
       <div style={{backgroundColor: "rgba(0,0,0,0.6)", minHeight: "100vh"}}>
         <nav className="flex justify-between items-center px-8 py-4 bg-transparent border-b border-gray-600">
-          <span className="text-xl font-medium text-green-400">UniHire</span>
+          <span className="text-xl font-extrabold tracking-tight text-green-400">Uni<span className="text-white">Hire</span></span>
           <span onClick={() => setPage("signIn")} className="text-sm text-white cursor-pointer hover:text-green-400">Sign in</span>
         </nav>
         <div className="text-center px-6 pt-16 pb-8">
-          <h1 className="text-4xl font-bold text-white mb-3">Find flexible work around your studies</h1>
+          <h1 className="text-3xl md:text-5xl font-extrabold tracking-tight text-white mb-3">Find flexible work around your studies</h1>
           <p className="text-gray-300 text-base mb-10">UniHire connects Botswana university students with part-time jobs that fit their schedule</p>
-          <div className="flex flex-row justify-center gap-6 px-4">
+          <div className="flex flex-col md:flex-row items-center justify-center gap-6 px-4">
             <div onClick={() => setPage("studentSignup")} className="border border-gray-400 rounded-xl p-8 w-64 hover:border-green-400 transition cursor-pointer" style={{backgroundColor: "rgba(255,255,255,0.15)", backdropFilter: "blur(10px)"}}>
               <div className="w-12 h-12 rounded-full bg-green-100 flex items-center justify-center mx-auto mb-4 text-green-600 text-xl">🎓</div>
               <h2 className="text-lg font-medium text-white mb-2">I am a student</h2>
@@ -1697,6 +2002,10 @@ export default function App() {
               {item}
             </div>
           ))}
+        </div>
+        <div className="flex justify-center gap-6 pb-8 text-xs text-gray-400">
+          <span className="cursor-pointer hover:text-green-400" onClick={() => { setLegalFrom("home"); setPage("terms") }}>Terms of Service</span>
+          <span className="cursor-pointer hover:text-green-400" onClick={() => { setLegalFrom("home"); setPage("privacy") }}>Privacy Policy</span>
         </div>
       </div>
     </div>
