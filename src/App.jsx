@@ -1305,11 +1305,11 @@ export default function App() {
           <div className="flex justify-center items-center px-6 py-12">
             <div className="w-full max-w-md rounded-xl p-8" style={{backgroundColor: "rgba(255,255,255,0.15)", backdropFilter: "blur(10px)"}}>
               <h2 className="text-2xl font-bold text-white mb-2 text-center">Create student account</h2>
-              <p className="text-gray-300 text-sm text-center mb-6">Join UniHire and find flexible jobs around your classes</p>
+              <p className="text-gray-200 text-sm text-center mb-6">Join UniHire and find flexible jobs around your classes</p>
               {error && <p className="text-red-400 text-sm text-center mb-4">{error}</p>}
               <div className="mb-4">
                 <label className="text-white text-sm mb-1 block">Full Name</label>
-                <input type="text" placeholder="Enter your full name" value={studentForm.fullName} onChange={(e) => setStudentForm({...studentForm, fullName: e.target.value})} className="w-full px-4 py-2 rounded-lg text-gray-900 placeholder-gray-500 border border-gray-300 focus:outline-none focus:border-green-400" />
+                <input type="text" placeholder="Enter your full name" value={studentForm.fullName} onChange={(e) => setStudentForm({...studentForm, fullName: e.target.value})} className="w-full px-4 py-2 rounded-lg text-gray-900 placeholder-gray-600 border border-gray-300 focus:outline-none focus:border-green-400" />
               </div>
               <div className="mb-4">
                 <label className="text-white text-sm mb-1 block">University</label>
@@ -1321,15 +1321,15 @@ export default function App() {
               </div>
               <div className="mb-4">
                 <label className="text-white text-sm mb-1 block">Student Number</label>
-                <input type="text" placeholder="Enter your student number" value={studentForm.studentNumber} onChange={(e) => setStudentForm({...studentForm, studentNumber: e.target.value})} className="w-full px-4 py-2 rounded-lg text-gray-900 placeholder-gray-500 border border-gray-300 focus:outline-none focus:border-green-400" />
+                <input type="text" placeholder="Enter your student number" value={studentForm.studentNumber} onChange={(e) => setStudentForm({...studentForm, studentNumber: e.target.value})} className="w-full px-4 py-2 rounded-lg text-gray-900 placeholder-gray-600 border border-gray-300 focus:outline-none focus:border-green-400" />
               </div>
               <div className="mb-4">
                 <label className="text-white text-sm mb-1 block">University Email</label>
-                <input type="email" placeholder="yourname@ub.bw" value={studentForm.email} onChange={(e) => setStudentForm({...studentForm, email: e.target.value})} className="w-full px-4 py-2 rounded-lg text-gray-900 placeholder-gray-500 border border-gray-300 focus:outline-none focus:border-green-400" />
+                <input type="email" placeholder="e.g. 202200000@ub.ac.bw" value={studentForm.email} onChange={(e) => setStudentForm({...studentForm, email: e.target.value})} className="w-full px-4 py-2 rounded-lg text-gray-900 placeholder-gray-600 border border-gray-300 focus:outline-none focus:border-green-400" />
               </div>
               <div className="mb-6">
                 <label className="text-white text-sm mb-1 block">Password</label>
-                <input type="password" placeholder="Create a password" value={studentForm.password} onChange={(e) => setStudentForm({...studentForm, password: e.target.value})} className="w-full px-4 py-2 rounded-lg text-gray-900 placeholder-gray-500 border border-gray-300 focus:outline-none focus:border-green-400" />
+                <input type="password" placeholder="Create a password" value={studentForm.password} onChange={(e) => setStudentForm({...studentForm, password: e.target.value})} className="w-full px-4 py-2 rounded-lg text-gray-900 placeholder-gray-600 border border-gray-300 focus:outline-none focus:border-green-400" />
               </div>
               <label className="flex items-start gap-2 text-xs text-gray-300 mb-4 cursor-pointer">
                 <input type="checkbox" checked={acceptedTerms} onChange={(e) => setAcceptedTerms(e.target.checked)} className="mt-0.5" />
@@ -1340,7 +1340,7 @@ export default function App() {
                   <span className="text-green-400 underline" onClick={(e) => { e.preventDefault(); setLegalFrom("studentSignup"); setPage("privacy") }}>Privacy Policy</span>.
                 </span>
               </label>
-              <button onClick={handleStudentSignup} disabled={loading} className="w-full bg-green-600 text-white py-2 rounded-lg font-medium hover:bg-green-700 transition disabled:opacity-50">
+              <button onClick={handleStudentSignup} disabled={loading} className="w-full bg-green-500 text-white py-2 rounded-lg font-medium hover:bg-green-600 transition disabled:opacity-50">
                 {loading ? "Creating account..." : "Create account"}
               </button>
               <p className="text-center text-gray-300 text-sm mt-4">
@@ -1980,8 +1980,8 @@ export default function App() {
             <div onClick={() => setPage("studentSignup")} className="border border-gray-400 rounded-xl p-8 w-64 hover:border-green-400 transition cursor-pointer" style={{backgroundColor: "rgba(255,255,255,0.15)", backdropFilter: "blur(10px)"}}>
               <div className="w-12 h-12 rounded-full bg-green-100 flex items-center justify-center mx-auto mb-4 text-green-600 text-xl">🎓</div>
               <h2 className="text-lg font-medium text-white mb-2">I am a student</h2>
-              <p className="text-sm text-white mb-10 leading-relaxed">Find part-time and night shift jobs near your campus that work around your classes</p>
-              <button onClick={(e) => { e.stopPropagation(); setPage("studentSignup"); }} className="w-full bg-green-600 text-white py-2 rounded-lg text-sm font-medium hover:bg-green-700 transition">Get started as student</button>
+              <p className="text-sm text-white mb-6 leading-relaxed">Find part-time and night shift jobs near your campus that work around your classes</p>
+              <button onClick={(e) => { e.stopPropagation(); setPage("studentSignup"); }} className="w-full bg-green-500 text-white py-2 rounded-lg text-sm font-medium hover:bg-green-600 transition">Get started as student</button>
             </div>
             <div onClick={() => setPage("employerSignup")} className="border border-gray-400 rounded-xl p-8 w-64 hover:border-blue-400 transition cursor-pointer" style={{backgroundColor: "rgba(255,255,255,0.15)", backdropFilter: "blur(10px)"}}>
               <div className="w-12 h-12 rounded-full bg-blue-100 flex items-center justify-center mx-auto mb-4 text-blue-600 text-xl">🏪</div>
