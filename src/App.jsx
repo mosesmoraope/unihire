@@ -524,7 +524,7 @@ export default function App() {
   const renderVerifiedBadge = (job) => isEmployerVerified(job) ? (
     <span className="bg-green-100 text-green-700 text-[10px] font-semibold px-2 py-0.5 rounded-full">✓ Verified</span>
   ) : (
-    <span className="bg-gray-100 text-gray-600 text-[10px] font-semibold px-2 py-0.5 rounded-full">Not yet verified</span>
+    <span className="bg-gray-100 text-gray-600 text-[10px] font-semibold px-2 py-0.5 rounded-full">Verification pending</span>
   )
 
   const handleViewApplicants = (jobId) => {
@@ -579,8 +579,8 @@ export default function App() {
         <nav className="sticky top-0 z-10 flex justify-between items-center px-4 sm:px-8 py-3 bg-white border-b border-gray-200 shadow-sm">
           <span className="text-xl font-extrabold tracking-tight text-green-600 cursor-pointer" onClick={() => setPage("home")}>Uni<span className="text-gray-900">Hire</span></span>
           <div className="flex gap-4 items-center">
-            <span className="text-sm text-gray-500 cursor-pointer hover:text-green-600" onClick={() => setPage("studentProfile")}>My Profile</span>
-            <span className="text-sm text-gray-500 cursor-pointer hover:text-green-600" onClick={handleSignOut}>Sign out</span>
+            <span className="text-sm font-medium text-gray-700 cursor-pointer hover:text-green-600" onClick={() => setPage("studentProfile")}>My Profile</span>
+            <span className="text-sm font-medium text-gray-700 cursor-pointer hover:text-green-600" onClick={handleSignOut}>Sign out</span>
           </div>
         </nav>
 
@@ -589,6 +589,7 @@ export default function App() {
           <p className="text-gray-500 text-sm">Here are the latest flexible jobs available for you</p>
         </div>
 
+        <div className="max-w-6xl mx-auto">
         <div className="px-4 sm:px-8 pb-4 flex gap-4 flex-wrap items-center">
           <input
             type="text"
@@ -663,9 +664,16 @@ export default function App() {
                       <span className="bg-gray-100 text-gray-600 text-xs px-2.5 py-1 rounded-full">🕐 {job.shiftHours}</span>
                       {job.shiftType && <span className="bg-green-50 text-green-700 text-xs px-2.5 py-1 rounded-full">{job.shiftType}</span>}
                     </div>
-                    <div className="flex items-center gap-1 mb-3">
-                      <span className="text-yellow-400 text-xs">{renderStars(job.rating)}</span>
-                      <span className="text-gray-500 text-xs">{job.rating} ({job.reviews} reviews)</span>
+                    {job.description && (
+                      <p className="text-gray-600 text-xs leading-relaxed mb-3 line-clamp-3">{job.description}</p>
+                    )}
+                    <div className="flex flex-wrap gap-2 mb-4">
+                      <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${job.location || ""}, Botswana`)}`}
+                        target="_blank" rel="noreferrer"
+                        className="inline-flex items-center gap-1 bg-gray-50 hover:bg-gray-100 text-gray-600 text-xs font-medium px-3 py-1.5 rounded-full no-underline transition">📍 View on map</a>
+                      <a href={`https://wa.me/?text=${encodeURIComponent(`Check out this job on UniHire:\n${job.title}\nLocation: ${job.location || "Not specified"}\nHours: ${job.shiftHours || "Not specified"}\n${job.description || ""}\n\nView UniHire: ${window.location.origin}\n\nSafety reminder: Take extra care: meet in a public place, tell a friend where you are going, and never pay or share ID or bank details.`)}`}
+                        target="_blank" rel="noreferrer"
+                        className="inline-flex items-center gap-1 bg-gray-50 hover:bg-gray-100 text-gray-600 text-xs font-medium px-3 py-1.5 rounded-full no-underline transition">↗ Share with a friend</a>
                     </div>
                     {isJobFilled(job) ? (
                       <button disabled className="w-full bg-gray-300 text-gray-500 py-1.5 rounded-lg text-xs font-medium cursor-not-allowed">
@@ -674,7 +682,7 @@ export default function App() {
                     ) : (
                       <button onClick={() => handleApply(job.id)} className="w-full bg-green-600 text-white rounded-xl py-2.5 font-semibold active:scale-95 transition text-xs hover:bg-green-700">Apply Now</button>
                     )}
-                    <button onClick={() => handleReportJob(job)} className="w-full mt-2 text-xs text-gray-400 hover:text-red-500 transition">🚩 Report this job</button>
+                    <button onClick={() => handleReportJob(job)} className="w-full mt-2 text-xs text-gray-400 hover:text-red-500 transition">Report this job</button>
                   </div>
                 ))}
               </div>
@@ -703,9 +711,16 @@ export default function App() {
                         {renderVerifiedBadge(job)}
                       </div>
                       <p className="text-green-600 text-xs">📍 {job.location} &nbsp;🕐 {job.shiftHours}</p>
-                      <div className="flex items-center gap-1 mt-0.5">
-                        <span className="text-yellow-400 text-xs">{renderStars(job.rating)}</span>
-                        <span className="text-gray-400 text-xs">{job.rating} ({job.reviews} reviews)</span>
+                      {job.description && (
+                        <p className="text-gray-600 text-xs leading-relaxed mt-2 max-w-2xl line-clamp-2">{job.description}</p>
+                      )}
+                      <div className="flex flex-wrap gap-2 mb-4">
+                        <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${job.location || ""}, Botswana`)}`}
+                          target="_blank" rel="noreferrer"
+                          className="inline-flex items-center gap-1 bg-gray-50 hover:bg-gray-100 text-gray-600 text-xs font-medium px-3 py-1.5 rounded-full no-underline transition">📍 View on map</a>
+                        <a href={`https://wa.me/?text=${encodeURIComponent(`Check out this job on UniHire:\n${job.title}\nLocation: ${job.location || "Not specified"}\nHours: ${job.shiftHours || "Not specified"}\n${job.description || ""}\n\nView UniHire: ${window.location.origin}\n\nSafety reminder: Take extra care: meet in a public place, tell a friend where you are going, and never pay or share ID or bank details.`)}`}
+                          target="_blank" rel="noreferrer"
+                          className="inline-flex items-center gap-1 bg-gray-50 hover:bg-gray-100 text-gray-600 text-xs font-medium px-3 py-1.5 rounded-full no-underline transition">↗ Share with a friend</a>
                       </div>
                     </div>
                     <div className="flex flex-col items-end ml-4">
@@ -716,7 +731,7 @@ export default function App() {
                       ) : (
                         <button onClick={() => handleApply(job.id)} className="bg-green-600 text-white px-4 rounded-xl py-2.5 font-semibold active:scale-95 transition text-xs hover:bg-green-700 whitespace-nowrap">Apply Now</button>
                       )}
-                      <button onClick={() => handleReportJob(job)} className="mt-1 text-xs text-gray-400 hover:text-red-500">🚩 Report</button>
+                      <button onClick={() => handleReportJob(job)} className="mt-1 text-xs text-gray-400 hover:text-red-500">Report</button>
                     </div>
                   </div>
                 ))}
@@ -724,6 +739,7 @@ export default function App() {
             )}
           </div>
         )}
+        </div>
       </div>
     )
   }
@@ -1444,7 +1460,7 @@ export default function App() {
 
             <div className="mb-4">
               <label className="text-gray-700 text-sm mb-1 block font-medium">Relevant Skills</label>
-              <input type="text" placeholder="e.g. Customer service, cashier, data entry, cooking"
+              <input type="text" placeholder="e.g. Cashier, cooking"
                 value={applyForm.skills}
                 onChange={(e) => setApplyForm({...applyForm, skills: e.target.value})}
                 className="w-full px-4 py-2 rounded-lg text-gray-900 placeholder-gray-400 border border-gray-300 focus:outline-none focus:border-green-400 text-sm" />
@@ -1484,7 +1500,7 @@ export default function App() {
 
             <div className="mb-4">
               <label className="text-gray-700 text-sm mb-1 block font-medium">Course / Field of Study</label>
-              <input type="text" placeholder="e.g. Business Administration, Computer Science"
+              <input type="text" placeholder="e.g. Business Admin"
                 value={applyForm.course}
                 onChange={(e) => setApplyForm({...applyForm, course: e.target.value})}
                 className="w-full px-4 py-2 rounded-lg text-gray-900 placeholder-gray-400 border border-gray-300 focus:outline-none focus:border-green-400 text-sm" />
@@ -1500,10 +1516,10 @@ export default function App() {
             </div>
 
             <div className="flex gap-3">
-              <button onClick={() => setPage("studentDashboard")} className="flex-1 bg-gray-100 text-gray-600 py-2 rounded-lg text-sm font-medium hover:bg-gray-200 transition">
+              <button onClick={() => setPage("studentDashboard")} className="flex-1 bg-gray-100 text-gray-600 py-2.5 px-4 rounded-xl text-sm font-semibold hover:bg-gray-200 transition active:scale-95">
                 Cancel
               </button>
-              <button onClick={handleSubmitApplication} disabled={loading} className="flex-1 bg-green-600 text-white rounded-xl py-2.5 font-semibold active:scale-95 transition text-sm hover:bg-green-700 disabled:opacity-50">
+              <button onClick={handleSubmitApplication} disabled={loading} className="flex-1 bg-green-600 text-white py-2.5 px-4 rounded-xl text-sm font-semibold whitespace-nowrap hover:bg-green-700 transition active:scale-95 disabled:opacity-50">
                 {loading ? "Submitting..." : "Submit Application"}
               </button>
             </div>
@@ -1529,10 +1545,10 @@ export default function App() {
           <div className="flex justify-center px-6 py-10">
             <div className="w-full max-w-lg bg-white rounded-xl p-8 border border-gray-200 shadow-sm">
 
-              <div className="flex justify-between items-start mb-6">
+              <div className="flex flex-col sm:flex-row sm:justify-between gap-3 mb-6">
                 <div>
-                  <h2 className="text-2xl font-bold text-gray-900">{savedProfile.fullName}</h2>
-                  <p className="text-green-600 text-sm">{savedProfile.course} — {savedProfile.yearOfStudy}</p>
+                  <h2 className="text-2xl font-bold text-gray-900 capitalize">{savedProfile.fullName}</h2>
+                  <p className="text-green-600 text-sm capitalize">{savedProfile.course} — {savedProfile.yearOfStudy}</p>
                   <p className="text-gray-500 text-xs mt-1">{savedProfile.university === "ub" ? "University of Botswana" : "BIUST"}</p>
                 </div>
                 <button onClick={() => setEditingProfile(true)} className="bg-green-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-green-700 transition">
@@ -1618,7 +1634,7 @@ export default function App() {
 
             <div className="mb-4">
               <label className="text-gray-700 text-sm mb-1 block font-medium">Course / Field of Study</label>
-              <input type="text" placeholder="e.g. Business Administration, Computer Science" value={profileForm.course} onChange={(e) => setProfileForm({...profileForm, course: e.target.value})} className="w-full px-4 py-2 rounded-lg text-gray-900 placeholder-gray-400 border border-gray-300 focus:outline-none focus:border-green-400 text-sm" />
+              <input type="text" placeholder="e.g. Business Administration, Computer Science" value={profileForm.course} onChange={(e) => setProfileForm({...profileForm, course: e.target.value})} className="w-full px-4 py-2 rounded-lg text-gray-900 placeholder-gray-400 border border-gray-300 focus:outline-none focus:border-green-400 text-sm capitalize" />
             </div>
 
             <div className="mb-4">
