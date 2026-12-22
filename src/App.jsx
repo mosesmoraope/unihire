@@ -392,7 +392,7 @@ export default function App() {
     if (window.confirm("Are you sure you want to remove this job?")) {
       try {
         await deleteDoc(doc(db, "jobs", jobId))
-        setRealJobs(realJobs.filter(job => job.id !== jobId))
+        setRealJobs(currentJobs => currentJobs.filter(job => job.id !== jobId))
       } catch (err) {
         console.error("Error removing job:", err)
       }
@@ -629,7 +629,7 @@ export default function App() {
               Clear filters
             </button>
           )}
-          <div className="ml-auto flex gap-2">
+          <div className="ml-auto hidden sm:flex gap-2">
             <button onClick={() => setView("grid")} className={`px-3 py-2 rounded-lg text-sm font-medium border transition ${view === "grid" ? "bg-green-600 text-white border-green-600" : "bg-white text-gray-600 border-gray-300"}`}>⊞ Grid</button>
             <button onClick={() => setView("list")} className={`px-3 py-2 rounded-lg text-sm font-medium border transition ${view === "list" ? "bg-green-600 text-white border-green-600" : "bg-white text-gray-600 border-gray-300"}`}>☰ List</button>
           </div>
@@ -1106,6 +1106,7 @@ export default function App() {
   if (page === "employerDashboard") {
     const currentEmployer = employers.find(employer => employer.uid === user?.uid)
     const employerVerificationStatus = currentEmployer?.verificationStatus || "pending"
+    const employerJobCount = realJobs.filter(job => job.employerUid === user?.uid).length
 
     return (
       <div className="min-h-screen font-sans bg-gray-50">
@@ -1135,6 +1136,7 @@ export default function App() {
           </div>
         )}
 
+        {employerJobCount >= 4 && (
         <div className="px-4 sm:px-8 pb-4 flex gap-4 flex-wrap items-center">
           <input
             type="text"
@@ -1170,11 +1172,12 @@ export default function App() {
               Clear filters
             </button>
           )}
-          <div className="ml-auto flex gap-2">
+          <div className="ml-auto hidden sm:flex gap-2">
             <button onClick={() => setView("grid")} className={`px-3 py-2 rounded-lg text-sm font-medium border transition ${view === "grid" ? "bg-blue-600 text-white border-blue-600" : "bg-white text-gray-600 border-gray-300"}`}>⊞ Grid</button>
             <button onClick={() => setView("list")} className={`px-3 py-2 rounded-lg text-sm font-medium border transition ${view === "list" ? "bg-blue-600 text-white border-blue-600" : "bg-white text-gray-600 border-gray-300"}`}>☰ List</button>
           </div>
         </div>
+        )}
 
         <div className="px-4 sm:px-8 pb-12">
           {filteredEmployerJobs.length === 0 ? (
@@ -1202,7 +1205,7 @@ export default function App() {
                           {job.status === "approved" ? "Live" : "Pending review"}
                         </span>
                       </div>
-                      <p className="text-blue-600 text-xs mb-1">📍 {job.location}</p>
+                      <p className="text-gray-500 text-xs mb-1">📍 {job.location}</p>
                       <p className="text-gray-500 text-xs mb-1">🕐 {job.shiftHours}</p>
                       <div className="flex items-center gap-1 mb-3">
                         <p className="text-gray-500 text-xs">👥 {getHireCount(job.id)}/{job.studentsNeeded || "?"} hired</p>
@@ -1229,7 +1232,7 @@ export default function App() {
                             {job.status === "approved" ? "Live" : "Pending review"}
                           </span>
                         </div>
-                        <p className="text-blue-600 text-xs">📍 {job.location} &nbsp;🕐 {job.shiftHours}</p>
+                        <p className="text-gray-500 text-xs">📍 {job.location} &nbsp;🕐 {job.shiftHours}</p>
                         <p className="text-gray-500 text-xs">👥 {getHireCount(job.id)}/{job.studentsNeeded || "?"} hired {isJobFilled(job) && "— Filled"}</p>
                       </div>
                       <div className="flex gap-2 ml-4">
