@@ -673,7 +673,7 @@ export default function App() {
                         className="inline-flex items-center gap-1 bg-gray-50 hover:bg-gray-100 text-gray-600 text-xs font-medium px-3 py-1.5 rounded-full no-underline transition">📍 View on map</a>
                       <a href={`https://wa.me/?text=${encodeURIComponent(`Check out this job on UniHire:\n${job.title}\nLocation: ${job.location || "Not specified"}\nHours: ${job.shiftHours || "Not specified"}\n${job.description || ""}\n\nView UniHire: ${window.location.origin}\n\nSafety reminder: Take extra care: meet in a public place, tell a friend where you are going, and never pay or share ID or bank details.`)}`}
                         target="_blank" rel="noreferrer"
-                        className="inline-flex items-center gap-1 bg-gray-50 hover:bg-gray-100 text-gray-600 text-xs font-medium px-3 py-1.5 rounded-full no-underline transition">↗ Share with a friend</a>
+                        className="inline-flex items-center gap-1 bg-gray-50 hover:bg-gray-100 text-gray-600 text-xs font-medium px-3 py-1.5 rounded-full no-underline transition">👥 Share with a friend</a>
                     </div>
                     {isJobFilled(job) ? (
                       <button disabled className="w-full bg-gray-300 text-gray-500 py-1.5 rounded-lg text-xs font-medium cursor-not-allowed">
@@ -720,7 +720,7 @@ export default function App() {
                           className="inline-flex items-center gap-1 bg-gray-50 hover:bg-gray-100 text-gray-600 text-xs font-medium px-3 py-1.5 rounded-full no-underline transition">📍 View on map</a>
                         <a href={`https://wa.me/?text=${encodeURIComponent(`Check out this job on UniHire:\n${job.title}\nLocation: ${job.location || "Not specified"}\nHours: ${job.shiftHours || "Not specified"}\n${job.description || ""}\n\nView UniHire: ${window.location.origin}\n\nSafety reminder: Take extra care: meet in a public place, tell a friend where you are going, and never pay or share ID or bank details.`)}`}
                           target="_blank" rel="noreferrer"
-                          className="inline-flex items-center gap-1 bg-gray-50 hover:bg-gray-100 text-gray-600 text-xs font-medium px-3 py-1.5 rounded-full no-underline transition">↗ Share with a friend</a>
+                          className="inline-flex items-center gap-1 bg-gray-50 hover:bg-gray-100 text-gray-600 text-xs font-medium px-3 py-1.5 rounded-full no-underline transition">👥 Share with a friend</a>
                       </div>
                     </div>
                     <div className="flex flex-col items-end ml-4">
@@ -1104,6 +1104,9 @@ export default function App() {
 
    // Employer Dashboard
   if (page === "employerDashboard") {
+    const currentEmployer = employers.find(employer => employer.uid === user?.uid)
+    const employerVerificationStatus = currentEmployer?.verificationStatus || "pending"
+
     return (
       <div className="min-h-screen font-sans bg-gray-50">
         <nav className="sticky top-0 z-10 flex justify-between items-center px-4 sm:px-8 py-3 bg-white border-b border-gray-200 shadow-sm">
@@ -1111,16 +1114,26 @@ export default function App() {
           <span className="text-sm text-gray-500 cursor-pointer hover:text-blue-600" onClick={handleSignOut}>Sign out</span>
         </nav>
 
-        <div className="px-4 sm:px-8 pt-6 pb-3 flex justify-between items-center">
+        <div className="px-4 sm:px-8 pt-6 pb-3 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
           <div>
-            <h2 className="text-xl font-bold text-gray-800 mb-1">Employer Dashboard 🏢</h2>
+            <h2 className="text-xl font-bold text-gray-800 mb-1">Your jobs</h2>
             <p className="text-gray-500 text-sm">Manage your job listings and applicants</p>
           </div>
-          <div className="flex gap-2">
-            <button onClick={() => setPage("rateStudent")} className="bg-yellow-400 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-yellow-500 transition">★ Rate a Student</button>
-            <button onClick={() => setPage("postJob")} className="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-blue-700 transition">+ Post a Job</button>
-          </div>
+          <button onClick={() => setPage("postJob")} className="w-full sm:w-auto bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-blue-700 transition">+ Post a Job</button>
         </div>
+
+        {employerVerificationStatus === "pending" && (
+          <div className="mx-4 sm:mx-8 mb-4 rounded-lg border border-yellow-200 bg-yellow-50 px-4 py-3 text-sm text-yellow-800">
+            <p className="font-semibold mb-1">Your company is awaiting verification.</p>
+            <p>Students can see your approved jobs, but they will see a “Verification pending” tag until your company is verified.</p>
+          </div>
+        )}
+        {employerVerificationStatus === "rejected" && (
+          <div className="mx-4 sm:mx-8 mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            <p className="font-semibold mb-1">Your company verification was not approved.</p>
+            <p>Please review your submitted company details and contact UniHire support for assistance.</p>
+          </div>
+        )}
 
         <div className="px-4 sm:px-8 pb-4 flex gap-4 flex-wrap items-center">
           <input
@@ -1184,6 +1197,11 @@ export default function App() {
                   {filteredEmployerJobs.map((job) => (
                     <div key={job.id} className="bg-white rounded-lg p-4 border border-gray-200 hover:border-blue-400 hover:shadow-sm transition">
                       <h3 className="text-gray-900 font-semibold text-sm mb-1">{job.title}</h3>
+                      <div className="mb-2">
+                        <span className={`text-xs px-2 py-0.5 rounded-full ${job.status === "approved" ? "bg-green-100 text-green-700" : "bg-yellow-100 text-yellow-700"}`}>
+                          {job.status === "approved" ? "Live" : "Pending review"}
+                        </span>
+                      </div>
                       <p className="text-blue-600 text-xs mb-1">📍 {job.location}</p>
                       <p className="text-gray-500 text-xs mb-1">🕐 {job.shiftHours}</p>
                       <div className="flex items-center gap-1 mb-3">
@@ -1206,6 +1224,11 @@ export default function App() {
                     <div key={job.id} className="bg-white rounded-lg px-5 py-3 border border-gray-200 hover:border-blue-400 hover:shadow-sm transition flex items-center justify-between">
                       <div>
                         <h3 className="text-gray-900 font-semibold text-sm">{job.title}</h3>
+                        <div className="my-1">
+                          <span className={`text-xs px-2 py-0.5 rounded-full ${job.status === "approved" ? "bg-green-100 text-green-700" : "bg-yellow-100 text-yellow-700"}`}>
+                            {job.status === "approved" ? "Live" : "Pending review"}
+                          </span>
+                        </div>
                         <p className="text-blue-600 text-xs">📍 {job.location} &nbsp;🕐 {job.shiftHours}</p>
                         <p className="text-gray-500 text-xs">👥 {getHireCount(job.id)}/{job.studentsNeeded || "?"} hired {isJobFilled(job) && "— Filled"}</p>
                       </div>
